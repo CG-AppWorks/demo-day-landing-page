@@ -343,8 +343,9 @@ export const GLOSSARY = [
 ];
 
 // Event-independent part: org names + Taiwan-usage terminology (the first two
-// blocks above). When the operator has saved an event glossary in Backstage,
-// only this core is sent with it — the rest are past events' lineups.
+// blocks above). Since Nov 29 2026 ONLY this core goes into the prompt; the rest
+// (DD#32 / IVS lineups) is kept for reference and the compare tooling. Event names
+// come from the glossary saved in Backstage → Caption context.
 export const CORE_GLOSSARY = GLOSSARY.slice(0, GLOSSARY.findIndex((g) => g.en === "NOTAG KOREA"));
 
 // Render the glossary block for the translation system prompt.

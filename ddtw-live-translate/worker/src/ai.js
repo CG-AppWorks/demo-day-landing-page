@@ -9,7 +9,8 @@ const OPENAI_STT_MODEL = "gpt-4o-transcribe";
 const OPENAI_MT_MODEL = "gpt-4o-mini";
 
 // pctx = operator-managed context from Backstage ({instructions, glossary, team:{label, script}}),
-// or null. With an event glossary saved, only the core static glossary is added to it.
+// or null. Only the core static glossary (org names + zh-TW terms) is ever sent: the
+// past events' lineups made Gemini map "a lyrics" to "Rosary Labs" (Nov 29 test).
 function bilingualSystemPrompt(extraTerms, lang, pctx) {
   const ja = lang === "ja"; // secondary language: Japanese (Tokyo) vs the default zh-TW
   const eventGlossary = pctx && pctx.glossary ? pctx.glossary : "";
@@ -25,8 +26,9 @@ function bilingualSystemPrompt(extraTerms, lang, pctx) {
     ja
       ? "Use natural spoken Japanese (敬体/丁寧). Keep brand/product names and acronyms in their original form."
       : "Taiwan vocabulary ONLY in zh: 軟體 not 软件, 網路 not 网络, 影片 not 视频, 新創 not 初创, 人工智慧/AI not 人工智能.",
+    "Speech-to-text often mishears names. Only correct a name to one that appears in the glossary or the script below; never swap in another company, product or person you know of. If a name is unclear, keep it as heard.",
     "Proper nouns must be rendered exactly; 'keep as' means leave in English (in BOTH en and zh):",
-    glossaryForPrompt(lang, { coreOnly: Boolean(eventGlossary) }),
+    glossaryForPrompt(lang, { coreOnly: true }),
     eventGlossary
       ? "Event glossary from the organiser, one per line. 'A = B' means render A as B; 'A = keep' or a bare term means leave it in English in BOTH fields; text after # is a note:\n" + eventGlossary
       : "",
