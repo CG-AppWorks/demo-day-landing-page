@@ -11,9 +11,9 @@
 // Languages: Mandarin pitches are flagged; '' = not confirmed (no badge).
 const TEAMS = [
   // ─── AppWorks Accelerator #33 ─ 19 teams (TW order per MC sheet; FlexHaul out Nov 13, Screened Nov 22, Stablecorp Nov 25, Fluidkey Nov 26) ───
-  { id:"ailytics", logo:"assets/logos/ailytics.png", linkedin:"https://www.linkedin.com/in/wei-zhuang-tan/", portrait:"assets/portraits/ailytics.jpg",
+  { id:"ailytics", logo:"assets/logos/ailytics.png", linkedin:"https://www.linkedin.com/in/prateek-manocha/",
     name:"Ailytics", sub:"AI safety & productivity from existing cameras", tags:["Manufacturing AI","Enterprise AI"], batch:"AW#33", hq:"SG", language:"English",
-    presenter:"Lenard Tan", title:"Founder & CEO", email:"weizhuang.tan@ailytics.ai", website:"https://ailytics.ai/", speakerOrder:1,
+    presenter:"Prateek Manocha", title:"Co-founder & CTO", email:"prateek.manocha@ailytics.ai", website:"https://ailytics.ai/", speakerOrder:1,
     pitch:"Turns the cameras a construction site or factory already has into an AI system that spots safety risks and productivity losses in real time." },
   { id:"mimin", logo:"assets/logos/mimin.png", linkedin:"https://www.linkedin.com/in/joseph-simbar-6aa44a17/", portrait:"assets/portraits/mimin.jpg",
     name:"Mimin", sub:"Text & voice AI agents, deployed across channels", tags:["Enterprise AI"], batch:"AW#33", hq:"SG", language:"English",
