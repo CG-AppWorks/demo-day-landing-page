@@ -93,8 +93,11 @@
   var ctx, source, proc, stream;
   var buf = [], bufLen = 0, inRate = 48000;
   var speaking = false, silenceRun = 0, voiceRun = 0, lastCtx = [];
-  var THR = 0.012, MIN_MS = 600, SIL_MS = 650, MAX_MS = 9000;
-  var chunkMs = 0;
+  // Chunking (Dec 2): no scraps under MIN_MS; end on a SIL_MS pause, or on a short
+  // SIL_SHORT_MS breath once the chunk is past LONG_MS; hard cap at MAX_MS.
+  // Chunks with under MIN_VOICED_MS of actual voice (coughs, clicks, one word) are dropped.
+  var THR = 0.012, MIN_MS = 1800, SIL_MS = 600, SIL_SHORT_MS = 250, LONG_MS = 4000, MAX_MS = 6500, MIN_VOICED_MS = 500;
+  var chunkMs = 0, voicedMs = 0;
 
   // ---- gate ----
   $("token").value = localStorage.getItem("ddtw.token") || "";
@@ -162,7 +165,7 @@
     proc = ctx.createScriptProcessor(4096, 1, 1);
     proc.onaudioprocess = onAudio;
     source.connect(proc); proc.connect(ctx.destination); // output stays silent
-    buf = []; bufLen = 0; speaking=false; silenceRun=0; voiceRun=0; chunkMs=0;
+    buf = []; bufLen = 0; speaking=false; silenceRun=0; voiceRun=0; chunkMs=0; voicedMs=0;
     $("start").classList.add("hidden"); $("stop").classList.remove("hidden");
     $("recDot").className="dot on"; $("recState").textContent="listening";
     $("msg").className="msg"; $("msg").textContent="";
@@ -190,21 +193,25 @@
     var frameMs = input.length / inRate * 1000;
     buf.push(new Float32Array(input)); bufLen += input.length; chunkMs += frameMs;
 
-    if(rms > THR){ voiceRun += frameMs; silenceRun = 0; if(voiceRun > 120) speaking = true; }
+    if(rms > THR){ voiceRun += frameMs; voicedMs += frameMs; silenceRun = 0; if(voiceRun > 120) speaking = true; }
     else { silenceRun += frameMs; voiceRun = 0; }
 
-    var endBySilence = speaking && silenceRun > SIL_MS && chunkMs > MIN_MS;
+    var pauseNeeded = chunkMs > LONG_MS ? SIL_SHORT_MS : SIL_MS;
+    var endBySilence = speaking && silenceRun > pauseNeeded && chunkMs > MIN_MS;
     var endByMax = chunkMs > MAX_MS && speaking;
     if(endBySilence || endByMax){ finalizeChunk(); }
     else if(!speaking && chunkMs > 1500){ // drop leading silence, keep buffer small
       buf = buf.slice(-3); bufLen = buf.reduce(function(n,a){return n+a.length;},0); chunkMs = bufLen/inRate*1000;
+      voicedMs = 0;
     }
   }
 
   function finalizeChunk(){
     var merged = new Float32Array(bufLen), off=0;
     buf.forEach(function(a){ merged.set(a, off); off += a.length; });
-    buf=[]; bufLen=0; speaking=false; silenceRun=0; voiceRun=0; chunkMs=0;
+    var voiced = voicedMs;
+    buf=[]; bufLen=0; speaking=false; silenceRun=0; voiceRun=0; chunkMs=0; voicedMs=0;
+    if(voiced < MIN_VOICED_MS) return; // a cough, click or single word: not worth a caption
     var pcm16 = downsample(merged, inRate, 16000);
     sendChunk(pcm16);
   }

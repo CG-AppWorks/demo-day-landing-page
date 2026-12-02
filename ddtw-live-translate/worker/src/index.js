@@ -144,7 +144,8 @@ export default {
         const bytes = new Uint8Array(await file.arrayBuffer());
         const pctx = await promptContext(env, "");
         const res = await captionChunk(env, engine, file, bytes, file.type || "audio/wav", ctx, terms, lang, pctx);
-        if (res.transcript) {
+        // dry=1: return the caption without publishing it to guests (operator tests).
+        if (res.transcript && form.get("dry") !== "1") {
           await postSegment(env, { channel: engine, seq, en: res.en, zh: res.zh, final: true });
         }
         return json({ ok: true, seq, ...res });

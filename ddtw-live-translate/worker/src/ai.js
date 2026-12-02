@@ -3,7 +3,10 @@
 
 import { glossaryForPrompt } from "./glossary.js";
 
-const GEMINI_STT_MODEL = "gemini-3.5-flash"; // faster than 2.5-flash for transcription (~1.4s vs ~2.5s) and accurate
+// Dedicated transcription model (Dec 2 2026): ~1s per chunk and takes a vocabulary
+// list. The general flash model is the fallback if it errors.
+const GEMINI_STT_MODEL = "gemini-3.5-transcribe";
+const GEMINI_STT_FALLBACK = "gemini-3.5-flash";
 const GEMINI_MT_MODEL = "gemini-3.5-flash"; // 3.5 gives the better glossary recovery (matches the compare run)
 const OPENAI_STT_MODEL = "gpt-4o-transcribe";
 const OPENAI_MT_MODEL = "gpt-4o-mini";
@@ -37,6 +40,7 @@ function bilingualSystemPrompt(extraTerms, lang, pctx) {
       ? "Now on stage: " + team.label + ". Their prepared pitch script is below. Use it ONLY to recognise names, product terms and numbers and to keep wording consistent with it. Speakers skip, reorder and ad-lib: caption exactly what was said in the line, never add or complete sentences from the script.\n<<<SCRIPT\n" + team.script + "\nSCRIPT>>>"
       : "",
     extraTerms ? "Speaker-specific terms for this segment:\n" + extraTerms : "",
+    "Leave out fillers, verbal tics and false starts in BOTH fields (um, uh, yeah yeah, right right, you know, I mean, 嗯, 對對對, 那個, 就是, 然後然後). If nothing meaningful is left, return empty strings for both.",
     "Keep numbers, currencies, units exact. Output ONLY the caption.",
   ].filter(Boolean).join("\n");
 }
@@ -85,6 +89,39 @@ function looksLikeHallucination(text) {
   return false;
 }
 
+// ---- filler-only lines ----------------------------------------------------
+// Lines that are nothing but fillers / acknowledgements / sound-check words
+// ("yeah yeah", "right, right", "um", "對對對", "嗯 那個", "testing testing")
+// are dropped before translation. Lines with real content keep going; the
+// translation prompt strips the fillers inside them.
+const FILLER_EN = [
+  "uh huh", "all right", "you know", "i mean", "mic check", "microphone test", "mic test",
+  "umm", "um", "uhh", "uhm", "uh", "erm", "er", "ahh", "ah", "eh", "ooh", "oh", "hmm", "hm", "mmm", "mm", "mhm",
+  "yeah", "yea", "yep", "yup", "yes", "okay", "ok", "alright", "right", "so", "well", "like", "sure", "cool", "wow",
+  "hello", "hi", "testing", "test", "check", "one", "two", "three",
+];
+const FILLER_ZH = [
+  "就是說", "沒錯", "没错", "對啊", "是啊", "好啊", "好的", "那個", "那个", "這個", "这个", "然後", "然后", "就是", "所以",
+  "測試", "测试", "麥克風", "麦克风", "哈囉", "哈喽",
+  "嗯", "恩", "啊", "阿", "呃", "欸", "誒", "喔", "哦", "噢", "哈", "呵", "耶", "對", "对", "是", "好", "喂",
+];
+const FILLER_EN_RE = new RegExp("\\b(" + FILLER_EN.map((w) => w.replace(/ /g, "\\s+")).join("|") + ")\\b", "g");
+function isFillerOnly(text) {
+  let t = (text || "").toLowerCase().replace(/[\p{P}\p{S}]/gu, " ");
+  t = t.replace(FILLER_EN_RE, " ");
+  for (const w of FILLER_ZH) t = t.split(w).join("");
+  return t.replace(/\s+/g, "") === "";
+}
+// A lone word ("The", "Wait", "Search") or a single Chinese character: almost
+// always a scrap cut off by the chunker or a mishearing of noise.
+function isScrap(text) {
+  const t = (text || "").replace(/[\p{P}\p{S}]/gu, " ").trim();
+  if (/\d/.test(t)) return false;
+  const cjk = (t.match(/[㐀-鿿]/g) || []).length;
+  if (cjk) return cjk <= 1 && !/[a-z]/i.test(t);
+  return t.split(/\s+/).filter(Boolean).length <= 1;
+}
+
 // Gemini flash models throw transient 429/503 under load — retry with backoff.
 // Each attempt is capped at 8s: a stuck call (seen Nov 27: 132s on one request)
 // would otherwise deliver its caption minutes late. 3 attempts ≈ 25s worst case.
@@ -125,22 +162,71 @@ async function sttOpenAI(env, blob) {
   return ((await r.json()).text || "").trim();
 }
 
-// No name hints here on purpose: tested Nov 27, a hint list made Gemini hear
-// "we already" as "Ailytics". Names are fixed in the translation step instead,
-// which sees the glossary + the on-stage team's script.
-async function sttGemini(env, bytes, mime) {
-  const body = {
-    contents: [{ parts: [
-      { inline_data: { mime_type: mime || "audio/wav", data: bytesToBase64(bytes) } },
-      { text: "Transcribe this audio verbatim in the language spoken. Output ONLY the transcript text — no labels, no commentary. If there is no clear speech, output nothing." },
-    ] }],
-    generationConfig: { thinkingConfig: { thinkingBudget: 0 } }, // ~5x faster; no reasoning needed for STT
+// Vocabulary for gemini-3.5-transcribe (customVocabulary; best with ≤100 terms),
+// from the Backstage glossary: the on-stage team's name and presenter first, then
+// glossary terms that occur in its script, then the rest. Chinese renderings
+// ("Novatek = 聯詠") go in too, since Mandarin speakers say those.
+const CORE_VOCAB = ["AppWorks", "Wistron", "緯創", "Demo Day"];
+function sttVocabulary(pctx) {
+  const out = [], seen = new Set();
+  const add = (t) => {
+    t = String(t || "").trim();
+    if (!t || t.length > 60 || /[<>\r\n]/.test(t) || seen.has(t.toLowerCase())) return;
+    seen.add(t.toLowerCase()); out.push(t);
   };
-  const r = await geminiFetch(`https://generativelanguage.googleapis.com/v1beta/models/${GEMINI_STT_MODEL}:generateContent?key=${env.GEMINI_API_KEY}`, {
-    method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body),
+  const entries = (pctx && pctx.glossary ? pctx.glossary : "").split("\n").map((l) => {
+    const [a, b = ""] = l.split("#")[0].split("=");
+    const zh = b.trim();
+    return { en: (a || "").trim(), zh: /[㐀-鿿]/.test(zh) ? zh : "" };
+  }).filter((e) => e.en);
+  const team = pctx && pctx.team ? pctx.team : null;
+  if (team && team.label) {
+    const [company, rest = ""] = team.label.split(" — ");
+    add(company); add(rest.split(",")[0].replace(/\s*\(.*$/, ""));
+  }
+  CORE_VOCAB.forEach(add);
+  const script = team && team.script ? team.script.toLowerCase() : "";
+  const inScript = (e) => script && (script.includes(e.en.toLowerCase()) || (e.zh && script.includes(e.zh)));
+  for (const e of entries.filter(inScript)) { add(e.en); add(e.zh); }
+  for (const e of entries) { add(e.en); add(e.zh); }
+  return out.slice(0, 100);
+}
+
+const STT_PROMPT = "Transcribe this audio verbatim in the language spoken. Output ONLY the transcript text — no labels, no commentary. If there is no clear speech, output nothing.";
+
+async function sttGemini(env, bytes, mime, lang, pctx, info = {}) {
+  const audio = { inline_data: { mime_type: mime || "audio/wav", data: bytesToBase64(bytes) } };
+  // Language hint matters: without it the model dropped a sentence in the Dec 2 test.
+  const languageCodes = lang === "ja" ? ["ja-JP", "en-US"] : ["cmn-Hant-TW", "en-US"];
+  try {
+    const r = await geminiFetch(`https://generativelanguage.googleapis.com/v1beta/models/${GEMINI_STT_MODEL}:generateContent?key=${env.GEMINI_API_KEY}`, {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        contents: [{ parts: [audio] }],
+        generationConfig: { audioTranscriptionConfig: { languageCodes, customVocabulary: sttVocabulary(pctx) } },
+      }),
+    }, 1, 5000); // one quick try; on any hiccup go straight to the fallback
+    if (r.ok) {
+      const j = await r.json();
+      info.model = GEMINI_STT_MODEL;
+      return (j.candidates?.[0]?.content?.parts || []).map((p) => p.text || "").join("").trim();
+    }
+    console.log(`Gemini transcribe ${r.status}: ${(await r.text()).slice(0, 200)} — falling back`);
+  } catch (e) {
+    console.log("Gemini transcribe failed: " + String(e.message || e).slice(0, 200) + " — falling back");
+  }
+  // Fallback: the general model, no name hints (Nov 27: a hint list in this
+  // prompt made it hear "we already" as "Ailytics").
+  const r = await geminiFetch(`https://generativelanguage.googleapis.com/v1beta/models/${GEMINI_STT_FALLBACK}:generateContent?key=${env.GEMINI_API_KEY}`, {
+    method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      contents: [{ parts: [audio, { text: STT_PROMPT }] }],
+      generationConfig: { thinkingConfig: { thinkingBudget: 0 } }, // ~5x faster; no reasoning needed for STT
+    }),
   });
   if (!r.ok) throw new Error(`Gemini STT ${r.status}: ${(await r.text()).slice(0, 200)}`);
   const j = await r.json();
+  info.model = GEMINI_STT_FALLBACK;
   return (j.candidates?.[0]?.content?.parts || []).map((p) => p.text || "").join("").trim();
 }
 
@@ -190,15 +276,27 @@ async function translateGemini(env, text, ctx, extraTerms, lang, pctx) {
 
 // One audio chunk -> {transcript, en, zh} for the given engine.
 export async function captionChunk(env, engine, blob, bytes, mime, ctx, extraTerms, lang, pctx) {
-  const transcript = engine === "gemini" ? await sttGemini(env, bytes, mime) : await sttOpenAI(env, blob);
-  // Drop phantom transcripts before spending a translation call on them.
-  if (!transcript || looksLikeHallucination(transcript)) return { transcript: "", en: "", zh: "" };
+  // info rides back to the Broadcaster for diagnostics: which STT model, timings, why a line was dropped.
+  const info = { model: engine === "gemini" ? "" : OPENAI_STT_MODEL };
+  const t0 = Date.now();
+  const transcript = engine === "gemini" ? await sttGemini(env, bytes, mime, lang, pctx, info) : await sttOpenAI(env, blob);
+  info.sttMs = Date.now() - t0;
+  const drop = (why) => ({ transcript: "", en: "", zh: "", heard: transcript || "", dropped: why, info });
+  // Drop phantom, filler-only and one-word lines before spending a translation call on them.
+  if (!transcript) return drop("silence");
+  if (looksLikeHallucination(transcript)) return drop("phantom");
+  if (isFillerOnly(transcript)) return drop("filler");
+  if (isScrap(transcript)) return drop("scrap");
+  const t1 = Date.now();
   const pair = engine === "gemini"
     ? await translateGemini(env, transcript, ctx, extraTerms, lang, pctx)
     : await translateOpenAI(env, transcript, ctx, extraTerms, lang, pctx);
+  info.mtMs = Date.now() - t1;
+  // The translator returns empty strings when the line was only fillers.
+  if (!String(pair.en || "").trim() && !String(pair.zh || "").trim()) return drop("filler");
   // Belt-and-braces: also drop if the rendered caption is a known phantom.
-  if (looksLikeHallucination(pair.en) || looksLikeHallucination(pair.zh)) return { transcript: "", en: "", zh: "" };
-  return { transcript, en: pair.en || "", zh: pair.zh || "" };
+  if (looksLikeHallucination(pair.en) || looksLikeHallucination(pair.zh)) return drop("phantom");
+  return { transcript, en: pair.en || "", zh: pair.zh || "", info };
 }
 
 // Text-only bilingual translate (for /api/translate testing + reuse).
