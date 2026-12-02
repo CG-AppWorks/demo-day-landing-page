@@ -102,7 +102,7 @@ const TEAMS = [
     name:"WayDoSoft", sub:"Delivery-date decisions for precision manufacturing", tags:["Manufacturing AI"], batch:"WA#11", hq:"TW", language:"",
     presenter:"Tzu-Yao Lin", title:"CEO", email:"lint@wdmis.com.tw", website:"https://waydosoft.com.tw", speakerOrder:3,
     pitch:"Decision intelligence for delivery promises in high-mix precision manufacturing." },
-  { id:"zig", logo:"assets/logos/zig.png", portrait:"assets/portraits/zig.jpg",
+  { id:"zig", logo:"assets/logos/zig.png", portrait:"assets/portraits/zig-2.jpg",
     name:"ZiG", sub:"AI + digital twins for enterprise transformation", tags:["Manufacturing AI","Enterprise AI"], batch:"WA#11", hq:"TW", language:"",
     presenter:"Frank Chang", title:"CMO", email:"frank.chang@zignet.co", website:"https://zignet.co/", speakerOrder:4,
     pitch:"A turnkey solution that integrates AI and digital twins to accelerate enterprise transformation." },
