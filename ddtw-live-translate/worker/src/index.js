@@ -11,6 +11,7 @@ import { CaptionHub } from "./caption-hub.js";
 import { StatsHub } from "./stats-hub.js";
 import { CORS_HEADERS, json } from "./http.js";
 import { captionChunk, translateText } from "./ai.js";
+import { fixHeard } from "./stage.js";
 
 export { CaptionHub, StatsHub };
 
@@ -27,6 +28,7 @@ const ADMIN_ROUTES = new Set([
   "/api/stats/reset",
   "/api/context",
   "/api/context/prompt",
+  "/api/context/follow",
 ]);
 
 // Stateful routes handled by the Durable Object.
@@ -38,6 +40,7 @@ const DO_ROUTES = new Set([
   "/api/reset",
   "/api/context",
   "/api/context/prompt",
+  "/api/context/follow",
 ]);
 
 // Direct browser→provider streaming (not needed by the chunked /api/caption path).
@@ -78,6 +81,18 @@ async function promptContext(env, team) {
     const stub = env.CAPTION_HUB.get(env.CAPTION_HUB.idFromName("event"));
     const q = team ? "?team=" + encodeURIComponent(team) : "";
     const r = await stub.fetch(new Request("https://do/api/context/prompt" + q));
+    return r.ok ? await r.json() : null;
+  } catch { return null; }
+}
+
+// One heard line → the stage follower in the DO (stage.js), which may move who is
+// on stage and returns the prompt context for whoever is on stage now.
+async function followStage(env, transcript, dry) {
+  try {
+    const stub = env.CAPTION_HUB.get(env.CAPTION_HUB.idFromName("event"));
+    const r = await stub.fetch(new Request("https://do/api/context/follow", {
+      method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ transcript, dry }),
+    }));
     return r.ok ? await r.json() : null;
   } catch { return null; }
 }
@@ -145,7 +160,9 @@ export default {
         const pctx = await promptContext(env, "");
         // Operator tests (dry=1) may name a translation model: mt=gemini:<model> | openai:<model>.
         const mt = form.get("dry") === "1" && /^(gemini|openai):[a-z0-9.\-]+$/.test(String(form.get("mt") || "")) ? String(form.get("mt")) : "";
-        const res = await captionChunk(env, engine, file, bytes, file.type || "audio/wav", ctx, terms, lang, pctx, { mt });
+        // Stage follower: each heard line may move who is on stage (never on dry tests).
+        const follow = (transcript) => followStage(env, transcript, form.get("dry") === "1");
+        const res = await captionChunk(env, engine, file, bytes, file.type || "audio/wav", ctx, terms, lang, pctx, { mt, follow });
         // dry=1: return the caption without publishing it to guests (operator tests).
         if (res.transcript && form.get("dry") !== "1") {
           await postSegment(env, { channel: engine, seq, en: res.en, zh: res.zh, final: true });
@@ -164,7 +181,8 @@ export default {
         const engine = ENGINES.has(b.engine) ? b.engine : "gemini";
         // Backstage's "Try a line" passes team to test that team's script before it is on stage.
         const pctx = b.useContext === false ? null : await promptContext(env, String(b.team || ""));
-        const pair = await translateText(env, engine, String(b.text), String(b.context || ""), String(b.terms || ""), String(b.lang || "zh-TW"), pctx);
+        const text = fixHeard(String(b.text), pctx && pctx.team && pctx.team.id);
+        const pair = await translateText(env, engine, text, String(b.context || ""), String(b.terms || ""), String(b.lang || "zh-TW"), pctx);
         return json({ ok: true, ...pair, team: pctx && pctx.team ? pctx.team.id : "" });
       } catch (e) {
         return json({ error: "translate_failed", message: String(e.message || e).slice(0, 300) }, { status: 502 });

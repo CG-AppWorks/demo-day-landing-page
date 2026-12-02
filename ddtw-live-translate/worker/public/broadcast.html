@@ -77,7 +77,7 @@
     </div>
     <div class="stat"><span class="dot idle" id="recDot"></span><span id="recState">idle</span><span id="counter"></span></div>
     <div class="stat" id="cutStat" title="How the last 20 lines were cut. Mostly at the time limit = the room never goes quiet enough for the meter: raise Sensitivity until the bar drops below the amber line between sentences."></div>
-    <div class="stat">Caption context: <b id="onStage" style="color:var(--ink)">—</b> <span class="hint">(set in the landing page Backstage → Caption context)</span></div>
+    <div class="stat">Caption context: <b id="onStage" style="color:var(--ink)">—</b> <span class="hint">(follows the stage by itself from what is said; Backstage → Caption context can still set it)</span></div>
     <div class="msg" id="msg"></div>
 
     <label>Captions sent</label>
@@ -286,7 +286,10 @@
       row.querySelector(".zh").textContent = j.zh || "";
       var inf = j.info || {}, m = document.createElement("div"); m.className = "meta";
       m.textContent = (meta.ms/1000).toFixed(1) + " s of audio, cut at " + (meta.why === "limit" ? "the time limit" : "a pause") +
-        " · hear " + ((inf.sttMs||0)/1000).toFixed(1) + " s · translate " + ((inf.mtMs||0)/1000).toFixed(1) + " s" + (inf.mtNote ? " (fallback used)" : "");
+        " · hear " + ((inf.sttMs||0)/1000).toFixed(1) + " s · translate " + ((inf.mtMs||0)/1000).toFixed(1) + " s" + (inf.mtNote ? " (fallback used)" : "") +
+        (inf.heardAs ? " · fixed mishearing: " + inf.heardAs : "") +
+        (inf.stage && inf.stage.switched ? " · captions now follow: " + inf.stage.team.toUpperCase() : "");
+      if(inf.stage && inf.stage.switched) pollOnStage();
       row.appendChild(m);
       lastCtx.push(j.transcript); if(lastCtx.length>4) lastCtx.shift();
       $("counter").textContent = "· "+(mySeq) ;

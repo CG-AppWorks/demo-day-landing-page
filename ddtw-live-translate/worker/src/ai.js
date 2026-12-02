@@ -2,6 +2,7 @@
 // Keys live in env (Worker secrets); the browser never sees them.
 
 import { glossaryForPrompt } from "./glossary.js";
+import { fixHeard, stageTeam } from "./stage.js";
 
 // Dedicated transcription model (Dec 2 2026): ~1s per chunk and takes a vocabulary
 // list — but the captions key is Tier 1, where it is capped at 100 requests/DAY
@@ -167,7 +168,9 @@ async function sttOpenAI(env, blob, lang, pctx, info = {}, noFallback = false, c
     if (hints) { // same language hint + vocabulary as the Gemini path, plus context
       for (const l of (lang === "ja" ? ["ja", "en"] : ["zh-tw", "en"])) fd.append("languages[]", l);
       for (const k of sttVocabulary(pctx, 200)) fd.append("keywords[]", k);
-      const onStage = pctx && pctx.team && pctx.team.label ? "On stage: " + pctx.team.label + ". " : "";
+      const st = pctx && pctx.team ? stageTeam(pctx.team.id) : null;
+      const onStage = pctx && pctx.team && pctx.team.label
+        ? "On stage: " + pctx.team.label + (st && st.zh ? " (" + st.zh.join("、") + ")" : "") + ". " : "";
       // Only the last ~150 chars of what came before: enough to carry a sentence across the
       // cut, not so much that the model echoes it or marks the join with "...".
       const prev = stripDots(ctx).slice(-150);
@@ -211,10 +214,15 @@ function sttVocabulary(pctx, max = 100) {
     return { en: (a || "").trim(), zh: /[㐀-鿿]/.test(zh) ? zh : "" };
   }).filter((e) => e.en);
   const team = pctx && pctx.team ? pctx.team : null;
+  // The on-stage team's Chinese names go first; its `mute` words never go in
+  // (緯創 pulled WayDoSoft's 偉鐸 into "緯創" in the Dec 2 dry run).
+  const st = team ? stageTeam(team.id) : null;
+  if (st && st.mute) st.mute.forEach((m) => seen.add(m.toLowerCase()));
   if (team && team.label) {
     const [company, rest = ""] = team.label.split(" — ");
     add(company); add(rest.split(",")[0].replace(/\s*\(.*$/, ""));
   }
+  if (st) { (st.zh || []).forEach(add); add(st.names[0]); }
   CORE_VOCAB.forEach(add);
   const script = team && team.script ? team.script.toLowerCase() : "";
   const inScript = (e) => script && (script.includes(e.en.toLowerCase()) || (e.zh && script.includes(e.zh)));
@@ -355,6 +363,8 @@ function stripDots(s) {
 }
 
 // One audio chunk -> {transcript, en, zh} for the given engine.
+// opts.follow(transcript) → {prompt, stage}: the stage follower (stage.js) may move
+// who is on stage on this line; the translation then uses that team's script.
 export async function captionChunk(env, engine, blob, bytes, mime, ctx, extraTerms, lang, pctx, opts = {}) {
   // info rides back to the Broadcaster for diagnostics: which STT model, timings, why a line was dropped.
   const info = { model: "" };
@@ -373,6 +383,12 @@ export async function captionChunk(env, engine, blob, bytes, mime, ctx, extraTer
   if (looksLikeHallucination(transcript)) return drop("phantom");
   if (isFillerOnly(transcript)) return drop("filler");
   if (isScrap(transcript)) return drop("scrap");
+  if (opts.follow) {
+    const f = await opts.follow(transcript);
+    if (f && f.prompt) { pctx = f.prompt; info.stage = f.stage; }
+  }
+  const fixed = fixHeard(transcript, pctx && pctx.team && pctx.team.id);
+  if (fixed !== transcript) { info.heardAs = transcript; transcript = fixed; }
   const t1 = Date.now();
   const chain = opts.mt ? [opts.mt] : (MT_CHAIN[engine] || MT_CHAIN.gemini);
   const pair = await translateChain(env, chain, transcript, ctx, extraTerms, lang, pctx, info);

@@ -7,6 +7,7 @@
 
 import { CORS_HEADERS, json } from "./http.js";
 import { cleanGeneral, cleanTeam, cleanId, LIMITS } from "./context.js";
+import { buildStageIndex, stageStep, stageTeam } from "./stage.js";
 
 const CHANNELS = ["openai", "gemini"];               // caption-producing engine channels
 const SWITCH_TARGETS = ["openai", "gemini"];        // valid POST /api/switch values (Wordly removed Nov 27 2026)
@@ -37,6 +38,12 @@ export class CaptionHub {
     // glossary, per-team scripts, and who is on stage. Kept in memory, persisted
     // under ctx:* keys.
     this.ctx = { general: { instructions: "", glossary: "", updatedAt: 0 }, teams: {}, onStage: "", onStageLabel: "" };
+    // Stage follower (stage.js): moves onStage by itself from what is being said.
+    // follow=false turns it off (POST /api/context {follow:false}); a Backstage
+    // pick still works either way and the follower carries on from it.
+    this.follow = true;
+    this.stageIx = null;                       // rebuilt after any script change
+    this.stagePend = { pending: "", pendingN: 0 };
 
     this.state.blockConcurrencyWhile(async () => {
       const storedActive = await this.state.storage.get("active");
@@ -50,6 +57,7 @@ export class CaptionHub {
         if (k === "ctx:general" && v) this.ctx.general = v;
         else if (k === "ctx:onstage") this.ctx.onStage = v || "";
         else if (k === "ctx:onstagelabel") this.ctx.onStageLabel = v || "";
+        else if (k === "ctx:follow") this.follow = v !== false;
         else if (k.startsWith("ctx:team:") && v) this.ctx.teams[k.slice(9)] = v;
       }
     });
@@ -66,6 +74,7 @@ export class CaptionHub {
         case "/api/stream":  return this.handleStream(url);
         case "/api/context": return request.method === "POST" ? await this.handleContextSave(request) : this.handleContextGet();
         case "/api/context/prompt": return this.handleContextPrompt(url);
+        case "/api/context/follow": return await this.handleFollow(request);
         default:             return json({ error: "not_found" }, { status: 404 });
       }
     } catch (err) {
@@ -156,7 +165,7 @@ export class CaptionHub {
   // -- caption context (admin; gated in index.js) ---------------------------
   // GET /api/context → everything, for the Backstage editor.
   handleContextGet() {
-    return json({ ok: true, general: this.ctx.general, teams: this.ctx.teams, onStage: this.ctx.onStage });
+    return json({ ok: true, general: this.ctx.general, teams: this.ctx.teams, onStage: this.ctx.onStage, follow: this.follow });
   }
 
   // POST /api/context  { general?: {instructions, glossary}, team?: {id, label, script}, onStage?: id|"" }
@@ -170,6 +179,7 @@ export class CaptionHub {
       await this.state.storage.put("ctx:general", this.ctx.general);
     }
     if (b && b.team) {
+      this.stageIx = null;
       const id = cleanId(b.team.id);
       if (!id) return json({ error: "bad_team" }, { status: 400 });
       const t = cleanTeam(b.team);
@@ -181,7 +191,12 @@ export class CaptionHub {
         await this.state.storage.delete(`ctx:team:${id}`);
       }
     }
+    if (b && typeof b.follow === "boolean") {
+      this.follow = b.follow;
+      await this.state.storage.put("ctx:follow", this.follow);
+    }
     if (b && "onStage" in b) {
+      this.stagePend = { pending: "", pendingN: 0 };
       this.ctx.onStage = cleanId(b.onStage);
       this.ctx.onStageLabel = this.ctx.onStage ? String(b.onStageLabel || "").slice(0, LIMITS.label).trim() : "";
       await this.state.storage.put("ctx:onstage", this.ctx.onStage);
@@ -193,13 +208,50 @@ export class CaptionHub {
   // GET /api/context/prompt[?team=id] → what one caption call needs: the general
   // notes + glossary and the on-stage (or requested) team's script.
   handleContextPrompt(url) {
-    const id = cleanId(url.searchParams.get("team")) || this.ctx.onStage;
+    return json(this.promptFor(cleanId(url.searchParams.get("team")) || this.ctx.onStage));
+  }
+
+  promptFor(id) {
     const t = id ? this.ctx.teams[id] : null;
-    return json({
+    const st = stageTeam(id);
+    return {
       instructions: this.ctx.general.instructions || "",
       glossary: this.ctx.general.glossary || "",
-      team: id ? { id, label: (t && t.label) || (id === this.ctx.onStage && this.ctx.onStageLabel) || id, script: (t && t.script) || "" } : null,
-    });
+      team: id ? { id, label: (t && t.label) || (id === this.ctx.onStage && this.ctx.onStageLabel) || (st && st.label) || id, script: (t && t.script) || "" } : null,
+    };
+  }
+
+  // POST /api/context/follow  { transcript, dry? }  → { prompt, stage }
+  // One caption line: maybe move onStage (not when dry), then hand back the
+  // prompt context for whoever is on stage now. Test form, never saved:
+  // { lines: [...], from?: id } → how the follower would move through them.
+  async handleFollow(request) {
+    let b;
+    try { b = await request.json(); } catch { return json({ error: "bad_json" }, { status: 400 }); }
+    if (!this.stageIx) this.stageIx = buildStageIndex(this.ctx.teams);
+    if (b && Array.isArray(b.lines)) {
+      let st = { team: "from" in b ? cleanId(b.from) : this.ctx.onStage, pending: "", pendingN: 0 };
+      const steps = b.lines.slice(0, 400).map((line) => {
+        const o = stageStep(this.stageIx, st, String(line || ""));
+        st = o;
+        return { line: String(line || "").slice(0, 50), team: o.team, switched: o.switched, why: o.why || "", best: o.best, sBest: o.sBest, sCur: o.sCur };
+      });
+      return json({ ok: true, steps });
+    }
+    const line = String((b && b.transcript) || "");
+    if (!this.follow || !line) return json({ prompt: this.promptFor(this.ctx.onStage), stage: { team: this.ctx.onStage, follow: this.follow } });
+    const o = stageStep(this.stageIx, { team: this.ctx.onStage, ...this.stagePend }, line);
+    const stage = { team: o.team, switched: o.switched, from: o.from, why: o.why || "", best: o.best, sBest: o.sBest, sCur: o.sCur };
+    if (b.dry) return json({ prompt: this.promptFor(o.team), stage: { ...stage, dry: true } });
+    this.stagePend = { pending: o.pending, pendingN: o.pendingN };
+    if (o.switched) {
+      const t = this.ctx.teams[o.team], s = stageTeam(o.team);
+      this.ctx.onStage = o.team;
+      this.ctx.onStageLabel = ((t && t.label) || (s && s.label) || "").slice(0, LIMITS.label);
+      await this.state.storage.put("ctx:onstage", this.ctx.onStage);
+      await this.state.storage.put("ctx:onstagelabel", this.ctx.onStageLabel);
+    }
+    return json({ prompt: this.promptFor(this.ctx.onStage), stage });
   }
 
   // -- GET /api/stream?channel=openai|gemini|active (SSE) -------------------
