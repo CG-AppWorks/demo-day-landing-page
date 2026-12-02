@@ -11,7 +11,7 @@
 // Languages: Mandarin pitches are flagged; '' = not confirmed (no badge).
 const TEAMS = [
   // ─── AppWorks Accelerator #33 ─ 19 teams (TW order per MC sheet; FlexHaul out Nov 13, Screened Nov 22, Stablecorp Nov 25, Fluidkey Nov 26) ───
-  { id:"ailytics", logo:"assets/logos/ailytics.png", linkedin:"https://www.linkedin.com/in/prateek-manocha/",
+  { id:"ailytics", logo:"assets/logos/ailytics.png", linkedin:"https://www.linkedin.com/in/prateek-manocha/", portrait:"assets/portraits/ailytics-tw.jpg",
     name:"Ailytics", sub:"AI safety & productivity from existing cameras", tags:["Manufacturing AI","Enterprise AI"], batch:"AW#33", hq:"SG", language:"English",
     presenter:"Prateek Manocha", title:"Co-founder & CTO", email:"prateek.manocha@ailytics.ai", website:"https://ailytics.ai/", speakerOrder:1,
     pitch:"Turns the cameras a construction site or factory already has into an AI system that spots safety risks and productivity losses in real time." },
@@ -71,7 +71,7 @@ const TEAMS = [
     name:"Qinvicta", sub:"Post-quantum cryptography in silicon", tags:["PQC"], batch:"AW#33", hq:"US", language:"Mandarin",
     presenter:"Jimmy Chen", title:"Co-founder & Chairman", email:"jmchen@qinvicta.com", website:"https://qinvicta.com", speakerOrder:15,
     pitch:"A hardware engine that builds post-quantum cryptography into silicon, so chipmakers and security vendors can make their products quantum-safe." },
-  { id:"pqstation", logo:"assets/logos/pqstation.png", linkedin:"https://www.linkedin.com/in/arryaan-bhandari/",
+  { id:"pqstation", logo:"assets/logos/pqstation.png", linkedin:"https://www.linkedin.com/in/arryaan-bhandari/", portrait:"assets/portraits/pqstation-tw.jpg",
     name:"PQStation", sub:"Post-quantum migration for enterprises", tags:["PQC"], batch:"AW#33", hq:"SG", language:"English",
     presenter:"Arryaan Bhandari", title:"Co-founder & COO", email:"prasanna@pqstation.com", website:"https://www.pqstation.com", speakerOrder:16,
     pitch:"Finds every place an enterprise still uses encryption that quantum computers will break, then helps fix it." },
@@ -90,7 +90,7 @@ const TEAMS = [
 
   // ─── Wistron Accelerator #11 ─ order per MC sheet (Nov 26). Hanomi + ROVEN sent no material form: copy from their
   //     WA#11 applications + own websites; ROVEN = Sonice (好友電)'s product brand, per its DD poster ───
-  { id:"hanomi", logo:"assets/logos/hanomi.png",
+  { id:"hanomi", logo:"assets/logos/hanomi.png", linkedin:"https://www.linkedin.com/in/marco-mascolo/", portrait:"assets/portraits/hanomi.jpg",
     name:"Hanomi", sub:"3D CAD to 2D production drawings in minutes", tags:["Manufacturing AI"], batch:"WA#11", hq:"US", language:"",
     presenter:"Marco Mascolo", title:"Co-founder & CEO", email:"marco@hanomi.ai", website:"https://www.hanomi.ai", speakerOrder:1,
     pitch:"Turns 3D CAD models into production-ready 2D technical drawings with full GD&T in minutes, following each company's own drafting standards. Built by mechanical engineers from NASA, Formula 1 and Apple." },
@@ -109,7 +109,7 @@ const TEAMS = [
 
   // ─── Wistron Computing Power Donation ─ 2 recipients share results on stage (Wistron email, Nov 5) ───
   // Copy from each team's own website until their material form comes in (forms.gle/posMyKoBXTaKZxqt5).
-  { id:"siliconmind", logo:"assets/logos/siliconmind.png",
+  { id:"siliconmind", logo:"assets/logos/siliconmind.png", linkedin:"https://www.linkedin.com/in/mu-chi-chen-a11720191/", portrait:"assets/portraits/siliconmind.jpg",
     name:"SiliconMind", sub:"Private, on-premise AI for chip design", tags:["Semiconductor"], batch:"CPD", hq:"TW", language:"",
     presenter:"Mu-Chi Chen", title:"Co-founder & CEO", email:"muchi.chen@siliconmind.co", website:"https://siliconmind.co", speakerOrder:1,
     pitch:"Private AI for IC design companies and IP providers: small models served on-premise that keep improving on the customer's own design data and workflows. Spun off from NTU and Academia Sinica." },
