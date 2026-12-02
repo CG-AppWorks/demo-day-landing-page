@@ -1631,7 +1631,9 @@ footer.foot .nav-brand svg, footer.foot svg[aria-label="AppWorks"] { color: #fff
 
 /* ───────── Intro modal ───────── */
 .modal-back {
-  position: fixed; inset: 0; z-index: 80;
+  /* Above the floating captions button (.ddcap, 1200): on phones its full-width
+     bottom bar otherwise swallows taps on the pop-up's Open email / Copy buttons. */
+  position: fixed; inset: 0; z-index: 1300;
   background: rgba(15,21,25,0.55);
   display: flex; align-items: center; justify-content: center;
   padding: 24px; backdrop-filter: blur(4px);
