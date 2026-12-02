@@ -143,7 +143,9 @@ export default {
 
         const bytes = new Uint8Array(await file.arrayBuffer());
         const pctx = await promptContext(env, "");
-        const res = await captionChunk(env, engine, file, bytes, file.type || "audio/wav", ctx, terms, lang, pctx);
+        // Operator tests (dry=1) may name a translation model: mt=gemini:<model> | openai:<model>.
+        const mt = form.get("dry") === "1" && /^(gemini|openai):[a-z0-9.\-]+$/.test(String(form.get("mt") || "")) ? String(form.get("mt")) : "";
+        const res = await captionChunk(env, engine, file, bytes, file.type || "audio/wav", ctx, terms, lang, pctx, { mt });
         // dry=1: return the caption without publishing it to guests (operator tests).
         if (res.transcript && form.get("dry") !== "1") {
           await postSegment(env, { channel: engine, seq, en: res.en, zh: res.zh, final: true });

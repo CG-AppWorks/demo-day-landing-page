@@ -16,7 +16,7 @@ const GEMINI_STT_FALLBACK = "gemini-3.5-flash";
 const GEMINI_MT_MODEL = "gemini-3.5-flash"; // 3.5 gives the better glossary recovery (matches the compare run)
 const OPENAI_STT_MODEL = "gpt-transcribe"; // Jul 2026, replaces gpt-4o-transcribe; takes keywords + languages
 const OPENAI_STT_FALLBACK = "gpt-4o-transcribe"; // deprecated, works until Feb 26 2027
-const OPENAI_MT_MODEL = "gpt-4o-mini";
+const OPENAI_MT_MODEL = "gpt-4.1"; // Dec 2 compare: ~1s, recovers names from the glossary (4o-mini missed Ailytics/Accton/Wiwynn)
 
 // pctx = operator-managed context from Backstage ({instructions, glossary, team:{label, script}}),
 // or null. Only the core static glossary (org names + zh-TW terms) is ever sent: the
@@ -35,7 +35,7 @@ function bilingualSystemPrompt(extraTerms, lang, pctx) {
     "If the line is already in one language, keep that side faithful and translate the other.",
     ja
       ? "Use natural spoken Japanese (敬体/丁寧). Keep brand/product names and acronyms in their original form."
-      : "Taiwan vocabulary ONLY in zh: 軟體 not 软件, 網路 not 网络, 影片 not 视频, 新創 not 初创, 人工智慧/AI not 人工智能.",
+      : "Taiwan vocabulary ONLY in zh: 軟體 not 软件, 網路 not 网络, 影片 not 视频, 新創 not 初创, 人工智慧/AI not 人工智能, 作業系統 not 操作系統, 程式 not 程序, 品質 not 質量, 資訊 not 信息, 預設 not 默認, 伺服器 not 服務器, 晶片 not 芯片.",
     "Speech-to-text often mishears names. Only correct a name to one that appears in the glossary or the script below; never swap in another company, product or person you know of. If a name is unclear, keep it as heard.",
     "Proper nouns must be rendered exactly; 'keep as' means leave in English (in BOTH en and zh):",
     glossaryForPrompt(lang, { coreOnly: true }),
@@ -157,15 +157,18 @@ function bytesToBase64(bytes) {
 }
 
 // ---- STT ----
-async function sttOpenAI(env, blob, lang, pctx, info = {}, noFallback = false) {
+async function sttOpenAI(env, blob, lang, pctx, info = {}, noFallback = false, ctx = "") {
   const send = (model, hints) => {
     const fd = new FormData();
     fd.append("file", blob, "chunk.wav");
     fd.append("model", model);
     fd.append("response_format", "json");
-    if (hints) { // same language hint + vocabulary as the Gemini path
+    if (hints) { // same language hint + vocabulary as the Gemini path, plus context
       for (const l of (lang === "ja" ? ["ja", "en"] : ["zh-tw", "en"])) fd.append("languages[]", l);
-      for (const k of sttVocabulary(pctx)) fd.append("keywords[]", k);
+      for (const k of sttVocabulary(pctx, 200)) fd.append("keywords[]", k);
+      const onStage = pctx && pctx.team && pctx.team.label ? "On stage: " + pctx.team.label + ". " : "";
+      fd.append("prompt", ("Startup pitch event in Taipei (AppWorks Demo Day), Mandarin and English. " + onStage +
+        (ctx ? "Just said: " + ctx : "")).slice(0, 900));
     }
     return fetch("https://api.openai.com/v1/audio/transcriptions", {
       method: "POST", headers: { Authorization: `Bearer ${env.OPENAI_API_KEY}` }, body: fd, signal: AbortSignal.timeout(8000),
@@ -191,7 +194,7 @@ async function sttOpenAI(env, blob, lang, pctx, info = {}, noFallback = false) {
 // glossary terms that occur in its script, then the rest. Chinese renderings
 // ("Novatek = 聯詠") go in too, since Mandarin speakers say those.
 const CORE_VOCAB = ["AppWorks", "Wistron", "緯創", "Demo Day"];
-function sttVocabulary(pctx) {
+function sttVocabulary(pctx, max = 100) {
   const out = [], seen = new Set();
   const add = (t) => {
     t = String(t || "").trim();
@@ -213,7 +216,7 @@ function sttVocabulary(pctx) {
   const inScript = (e) => script && (script.includes(e.en.toLowerCase()) || (e.zh && script.includes(e.zh)));
   for (const e of entries.filter(inScript)) { add(e.en); add(e.zh); }
   for (const e of entries) { add(e.en); add(e.zh); }
-  return out.slice(0, 100);
+  return out.slice(0, max);
 }
 
 const STT_PROMPT = "Transcribe this audio verbatim in the language spoken. Speakers use Mandarin (as spoken in Taiwan; write it in Traditional Chinese) and English, sometimes in the same sentence. Output ONLY the transcript text — no labels, no commentary. If there is no clear speech, output nothing.";
@@ -264,12 +267,14 @@ async function sttGemini(env, bytes, mime, lang, pctx, info = {}) {
 }
 
 // ---- bilingual translation of a single caption line ----
-async function translateOpenAI(env, text, ctx, extraTerms, lang, pctx) {
+async function translateOpenAI(env, text, ctx, extraTerms, lang, pctx, model = OPENAI_MT_MODEL) {
   const r = await fetch("https://api.openai.com/v1/chat/completions", {
     method: "POST",
     headers: { Authorization: `Bearer ${env.OPENAI_API_KEY}`, "Content-Type": "application/json" },
     body: JSON.stringify({
-      model: OPENAI_MT_MODEL, temperature: 0.2,
+      model,
+      // GPT-6 models are reasoning models: reasoning off keeps them fast (and they take no temperature).
+      ...(/^gpt-6/.test(model) ? { reasoning_effort: "none" } : { temperature: 0.2 }),
       response_format: {
         type: "json_schema",
         json_schema: {
@@ -283,13 +288,15 @@ async function translateOpenAI(env, text, ctx, extraTerms, lang, pctx) {
         { role: "user", content: (ctx ? `Recent context:\n${ctx}\n\n` : "") + `Caption this line:\n${text}` },
       ],
     }),
+    signal: AbortSignal.timeout(8000),
   });
   if (!r.ok) throw new Error(`OpenAI MT ${r.status}: ${(await r.text()).slice(0, 200)}`);
   return JSON.parse((await r.json()).choices[0].message.content);
 }
 
-async function translateGemini(env, text, ctx, extraTerms, lang, pctx) {
-  const r = await geminiFetch(`https://generativelanguage.googleapis.com/v1beta/models/${GEMINI_MT_MODEL}:generateContent?key=${env.GEMINI_API_KEY}`, {
+async function translateGemini(env, text, ctx, extraTerms, lang, pctx, model = GEMINI_MT_MODEL, quick = false) {
+  // quick: another model is next in the chain, so give up sooner (2 tries x 5s) and let it take over.
+  const r = await geminiFetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${env.GEMINI_API_KEY}`, {
     method: "POST", headers: { "Content-Type": "application/json" },
     body: JSON.stringify({
       systemInstruction: { parts: [{ text: bilingualSystemPrompt(extraTerms, lang, pctx) }] },
@@ -300,22 +307,47 @@ async function translateGemini(env, text, ctx, extraTerms, lang, pctx) {
         thinkingConfig: { thinkingBudget: 0 }, // disable internal reasoning — ~5x lower latency for live captions
       },
     }),
-  });
+  }, quick ? 2 : 3, quick ? 5000 : 8000);
   if (!r.ok) throw new Error(`Gemini MT ${r.status}: ${(await r.text()).slice(0, 200)}`);
   const j = await r.json();
   const txt = (j.candidates?.[0]?.content?.parts || []).map((p) => p.text || "").join("");
   return JSON.parse(txt);
 }
 
+// Translation chain per engine: first model does the work; if it errors (quota,
+// timeout, outage) the next one takes over, so a cap or a bad hour never stops captions.
+const MT_CHAIN = {
+  gemini: ["gemini:" + GEMINI_MT_MODEL, "openai:" + OPENAI_MT_MODEL],
+  openai: ["openai:" + OPENAI_MT_MODEL, "gemini:" + GEMINI_MT_MODEL],
+};
+async function translateChain(env, chain, text, ctx, extraTerms, lang, pctx, info) {
+  let lastErr;
+  for (const [i, spec] of chain.entries()) {
+    const [prov, model] = spec.split(":");
+    try {
+      const pair = prov === "gemini"
+        ? await translateGemini(env, text, ctx, extraTerms, lang, pctx, model, i < chain.length - 1)
+        : await translateOpenAI(env, text, ctx, extraTerms, lang, pctx, model);
+      info.mtModel = model;
+      return pair;
+    } catch (e) {
+      lastErr = e;
+      info.mtNote = (info.mtNote ? info.mtNote + " | " : "") + String(e.message || e).slice(0, 140);
+      console.log("MT " + spec + " failed: " + info.mtNote);
+    }
+  }
+  throw lastErr;
+}
+
 // One audio chunk -> {transcript, en, zh} for the given engine.
-export async function captionChunk(env, engine, blob, bytes, mime, ctx, extraTerms, lang, pctx) {
+export async function captionChunk(env, engine, blob, bytes, mime, ctx, extraTerms, lang, pctx, opts = {}) {
   // info rides back to the Broadcaster for diagnostics: which STT model, timings, why a line was dropped.
   const info = { model: "" };
   const t0 = Date.now();
   let transcript;
-  if (engine !== "gemini") transcript = await sttOpenAI(env, blob, lang, pctx, info);
+  if (engine !== "gemini") transcript = await sttOpenAI(env, blob, lang, pctx, info, false, ctx);
   else if (GEMINI_HEAR_WITH_OPENAI && env.OPENAI_API_KEY) {
-    try { transcript = await sttOpenAI(env, blob, lang, pctx, info, true); }
+    try { transcript = await sttOpenAI(env, blob, lang, pctx, info, true, ctx); }
     catch (e) { info.sttNote = "openai: " + String(e.message || e).slice(0, 120); transcript = await sttGemini(env, bytes, mime, lang, pctx, info); }
   } else transcript = await sttGemini(env, bytes, mime, lang, pctx, info);
   info.sttMs = Date.now() - t0;
@@ -326,9 +358,8 @@ export async function captionChunk(env, engine, blob, bytes, mime, ctx, extraTer
   if (isFillerOnly(transcript)) return drop("filler");
   if (isScrap(transcript)) return drop("scrap");
   const t1 = Date.now();
-  const pair = engine === "gemini"
-    ? await translateGemini(env, transcript, ctx, extraTerms, lang, pctx)
-    : await translateOpenAI(env, transcript, ctx, extraTerms, lang, pctx);
+  const chain = opts.mt ? [opts.mt] : (MT_CHAIN[engine] || MT_CHAIN.gemini);
+  const pair = await translateChain(env, chain, transcript, ctx, extraTerms, lang, pctx, info);
   info.mtMs = Date.now() - t1;
   // The translator returns empty strings when the line was only fillers.
   if (!String(pair.en || "").trim() && !String(pair.zh || "").trim()) return drop("filler");
@@ -339,7 +370,5 @@ export async function captionChunk(env, engine, blob, bytes, mime, ctx, extraTer
 
 // Text-only bilingual translate (for /api/translate testing + reuse).
 export async function translateText(env, engine, text, ctx, extraTerms, lang, pctx) {
-  return engine === "gemini"
-    ? translateGemini(env, text, ctx, extraTerms, lang, pctx)
-    : translateOpenAI(env, text, ctx, extraTerms, lang, pctx);
+  return translateChain(env, MT_CHAIN[engine] || MT_CHAIN.gemini, text, ctx, extraTerms, lang, pctx, {});
 }
