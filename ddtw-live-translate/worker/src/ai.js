@@ -36,7 +36,7 @@ function bilingualSystemPrompt(extraTerms, lang, pctx) {
     ja
       ? "Use natural spoken Japanese (敬体/丁寧). Keep brand/product names and acronyms in their original form."
       : "Taiwan vocabulary ONLY in zh: 軟體 not 软件, 網路 not 网络, 影片 not 视频, 新創 not 初创, 人工智慧/AI not 人工智能, 作業系統 not 操作系統, 程式 not 程序, 品質 not 質量, 資訊 not 信息, 預設 not 默認, 伺服器 not 服務器, 晶片 not 芯片.",
-    "Speech-to-text often mishears names. Only correct a name to one that appears in the glossary or the script below; never swap in another company, product or person you know of. If a name is unclear, keep it as heard.",
+    "Speech-to-text often mishears names. Only correct a name to one that appears in the glossary or the script below; never swap in another company, product or person you know of. If a name is unclear, keep it as heard. Apply a name correction in BOTH fields, including the side whose language the line was already in (heard \"Analytics\" for the glossary's \"Ailytics\" → \"Ailytics\" in en too).",
     "Proper nouns must be rendered exactly; 'keep as' means leave in English (in BOTH en and zh):",
     glossaryForPrompt(lang, { coreOnly: true }),
     eventGlossary
@@ -47,6 +47,7 @@ function bilingualSystemPrompt(extraTerms, lang, pctx) {
       ? "Now on stage: " + team.label + ". Their prepared pitch script is below. Use it ONLY to recognise names, product terms and numbers and to keep wording consistent with it. Speakers skip, reorder and ad-lib: caption exactly what was said in the line, never add or complete sentences from the script.\n<<<SCRIPT\n" + team.script + "\nSCRIPT>>>"
       : "",
     extraTerms ? "Speaker-specific terms for this segment:\n" + extraTerms : "",
+    "Each line is one stretch of live speech, cut at a pause or a time limit, so it may start or end mid-sentence. Caption only what is in this line, as a fragment if need be: don't finish the sentence, don't repeat or merge in the recent context, and never add ellipses (... or …): just stop where the speech stops.",
     "Leave out fillers, verbal tics and false starts in BOTH fields (um, uh, yeah yeah, right right, you know, I mean, 嗯, 對對對, 那個, 就是, 然後然後). If nothing meaningful is left, return empty strings for both.",
     "Keep numbers, currencies, units exact. Output ONLY the caption.",
   ].filter(Boolean).join("\n");
@@ -167,8 +168,11 @@ async function sttOpenAI(env, blob, lang, pctx, info = {}, noFallback = false, c
       for (const l of (lang === "ja" ? ["ja", "en"] : ["zh-tw", "en"])) fd.append("languages[]", l);
       for (const k of sttVocabulary(pctx, 200)) fd.append("keywords[]", k);
       const onStage = pctx && pctx.team && pctx.team.label ? "On stage: " + pctx.team.label + ". " : "";
-      fd.append("prompt", ("Startup pitch event in Taipei (AppWorks Demo Day), Mandarin and English. " + onStage +
-        (ctx ? "Just said: " + ctx : "")).slice(0, 900));
+      // Only the last ~150 chars of what came before: enough to carry a sentence across the
+      // cut, not so much that the model echoes it or marks the join with "...".
+      const prev = stripDots(ctx).slice(-150);
+      fd.append("prompt", "Startup pitch event in Taipei (AppWorks Demo Day), Mandarin and English. " + onStage +
+        (prev ? "Previous words: " + prev : ""));
     }
     return fetch("https://api.openai.com/v1/audio/transcriptions", {
       method: "POST", headers: { Authorization: `Bearer ${env.OPENAI_API_KEY}` }, body: fd, signal: AbortSignal.timeout(8000),
@@ -339,6 +343,17 @@ async function translateChain(env, chain, text, ctx, extraTerms, lang, pctx, inf
   throw lastErr;
 }
 
+// Chunks are cut mid-sentence, and STT/translators mark the join with "..." / "…".
+// Drop those at the line's edges; inside a line, a run of dots becomes a space.
+function stripDots(s) {
+  return String(s || "")
+    .replace(/^[\s.…⋯]*(\.{2,}|[…⋯]+)\s*/u, "")
+    .replace(/[\s,，、]*(\.{2,}|[…⋯]+)[\s.]*$/u, "")
+    .replace(/\s*(\.{3,}|[…⋯]+)\s*/gu, (m, d, i, str) =>
+      /[\u3400-\u9fff]/u.test(str[i - 1] || "") && /[\u3400-\u9fff]/u.test(str[i + m.length] || "") ? "，" : ", ")
+    .trim();
+}
+
 // One audio chunk -> {transcript, en, zh} for the given engine.
 export async function captionChunk(env, engine, blob, bytes, mime, ctx, extraTerms, lang, pctx, opts = {}) {
   // info rides back to the Broadcaster for diagnostics: which STT model, timings, why a line was dropped.
@@ -351,6 +366,7 @@ export async function captionChunk(env, engine, blob, bytes, mime, ctx, extraTer
     catch (e) { info.sttNote = "openai: " + String(e.message || e).slice(0, 120); transcript = await sttGemini(env, bytes, mime, lang, pctx, info); }
   } else transcript = await sttGemini(env, bytes, mime, lang, pctx, info);
   info.sttMs = Date.now() - t0;
+  transcript = stripDots(transcript);
   const drop = (why) => ({ transcript: "", en: "", zh: "", heard: transcript || "", dropped: why, info });
   // Drop phantom, filler-only and one-word lines before spending a translation call on them.
   if (!transcript) return drop("silence");
@@ -365,7 +381,7 @@ export async function captionChunk(env, engine, blob, bytes, mime, ctx, extraTer
   if (!String(pair.en || "").trim() && !String(pair.zh || "").trim()) return drop("filler");
   // Belt-and-braces: also drop if the rendered caption is a known phantom.
   if (looksLikeHallucination(pair.en) || looksLikeHallucination(pair.zh)) return drop("phantom");
-  return { transcript, en: String(pair.en || "").trim(), zh: String(pair.zh || "").trim(), info };
+  return { transcript, en: stripDots(pair.en), zh: stripDots(pair.zh), info };
 }
 
 // Text-only bilingual translate (for /api/translate testing + reuse).

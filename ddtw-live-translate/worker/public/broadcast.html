@@ -34,6 +34,7 @@
   .log .e{margin:0 0 9px;padding-bottom:7px;border-bottom:1px dashed #1c242b}
   .log .e .en{color:var(--dim);font-size:12px} .log .e .zh{font-weight:600}
   .log .e.err{color:var(--bad)}
+  .log .e .meta{color:var(--dim);font-size:11px;opacity:.75;margin-top:2px}
   .msg{font-size:12px;color:var(--dim);min-height:16px;margin-top:8px} .msg.err{color:var(--bad)}
   .hint{font-size:12px;color:var(--dim)}
   .hidden{display:none}
@@ -75,6 +76,7 @@
       <button id="pushLive">Make engine live to guests</button>
     </div>
     <div class="stat"><span class="dot idle" id="recDot"></span><span id="recState">idle</span><span id="counter"></span></div>
+    <div class="stat" id="cutStat" title="How the last 20 lines were cut. Mostly at the time limit = the room never goes quiet enough for the meter: raise Sensitivity until the bar drops below the amber line between sentences."></div>
     <div class="stat">Caption context: <b id="onStage" style="color:var(--ink)">—</b> <span class="hint">(set in the landing page Backstage → Caption context)</span></div>
     <div class="msg" id="msg"></div>
 
@@ -98,6 +100,8 @@
   // Chunks with under MIN_VOICED_MS of actual voice (coughs, clicks, one word) are dropped.
   var THR = 0.012, MIN_MS = 1800, SIL_MS = 600, SIL_SHORT_MS = 250, LONG_MS = 4000, MAX_MS = 6500, MIN_VOICED_MS = 500;
   var chunkMs = 0, voicedMs = 0;
+  var lv = [];      // RMS of each buffered frame (parallel to buf), to find a gap between words
+  var cuts = [];    // last 20 cut reasons: "pause" | "limit"
 
   // ---- gate ----
   $("token").value = localStorage.getItem("ddtw.token") || "";
@@ -165,7 +169,7 @@
     proc = ctx.createScriptProcessor(4096, 1, 1);
     proc.onaudioprocess = onAudio;
     source.connect(proc); proc.connect(ctx.destination); // output stays silent
-    buf = []; bufLen = 0; speaking=false; silenceRun=0; voiceRun=0; chunkMs=0; voicedMs=0;
+    buf = []; lv = []; bufLen = 0; speaking=false; silenceRun=0; voiceRun=0; chunkMs=0; voicedMs=0;
     $("start").classList.add("hidden"); $("stop").classList.remove("hidden");
     $("recDot").className="dot on"; $("recState").textContent="listening";
     $("msg").className="msg"; $("msg").textContent="";
@@ -191,7 +195,7 @@
     var fill=$("fill"); fill.style.width=pct+"%"; fill.classList.toggle("hot", rms>0.5);
 
     var frameMs = input.length / inRate * 1000;
-    buf.push(new Float32Array(input)); bufLen += input.length; chunkMs += frameMs;
+    buf.push(new Float32Array(input)); lv.push(rms); bufLen += input.length; chunkMs += frameMs;
 
     if(rms > THR){ voiceRun += frameMs; voicedMs += frameMs; silenceRun = 0; if(voiceRun > 120) speaking = true; }
     else { silenceRun += frameMs; voiceRun = 0; }
@@ -199,21 +203,52 @@
     var pauseNeeded = chunkMs > LONG_MS ? SIL_SHORT_MS : SIL_MS;
     var endBySilence = speaking && silenceRun > pauseNeeded && chunkMs > MIN_MS;
     var endByMax = chunkMs > MAX_MS && speaking;
-    if(endBySilence || endByMax){ finalizeChunk(); }
+    if(endBySilence){ finalizeChunk(buf.length, "pause"); }
+    else if(endByMax){ finalizeChunk(quietestCut(), "limit"); }
     else if(!speaking && chunkMs > 1500){ // drop leading silence, keep buffer small
-      buf = buf.slice(-3); bufLen = buf.reduce(function(n,a){return n+a.length;},0); chunkMs = bufLen/inRate*1000;
+      buf = buf.slice(-3); lv = lv.slice(-3); bufLen = buf.reduce(function(n,a){return n+a.length;},0); chunkMs = bufLen/inRate*1000;
       voicedMs = 0;
     }
   }
 
-  function finalizeChunk(){
-    var merged = new Float32Array(bufLen), off=0;
-    buf.forEach(function(a){ merged.set(a, off); off += a.length; });
-    var voiced = voicedMs;
-    buf=[]; bufLen=0; speaking=false; silenceRun=0; voiceRun=0; chunkMs=0; voicedMs=0;
+  // At the time limit the speaker is mid-flow. Instead of cutting at exactly MAX_MS
+  // (often inside a word, which then gets lost from both lines), cut at the quietest
+  // frame of the last ~1.5 s, usually a gap between words, and carry the rest over.
+  function quietestCut(){
+    var frameMs = chunkMs / Math.max(1, buf.length);
+    var from = Math.max(1, buf.length - Math.round(1500 / frameMs));
+    var q = -1, min = Infinity;
+    for(var i = from; i < buf.length - 1; i++){ if(lv[i] < min){ min = lv[i]; q = i; } }
+    if(q < 0) return buf.length;
+    // A frame is ~85 ms: split it at its own quietest 10 ms so the cut doesn't clip a word onset.
+    var f = buf[q], win = Math.max(1, Math.round(inRate / 100)), at = 0, low = Infinity;
+    for(var s = 0; s + win <= f.length; s += win){
+      var e = 0; for(var j = s; j < s + win; j++) e += f[j]*f[j];
+      if(e < low){ low = e; at = s + (win >> 1); }
+    }
+    if(at <= 0 || at >= f.length) return q + 1;
+    buf.splice(q, 1, f.subarray(0, at), f.subarray(at)); lv.splice(q, 1, lv[q], lv[q]);
+    return q + 1;
+  }
+
+  // Send buf[0..cut) as one chunk; frames after cut start the next chunk.
+  function finalizeChunk(cut, why){
+    var head = buf.slice(0, cut), tail = buf.slice(cut), tailLv = lv.slice(cut);
+    var headLen = head.reduce(function(n,a){ return n + a.length; }, 0);
+    var merged = new Float32Array(headLen), off=0;
+    head.forEach(function(a){ merged.set(a, off); off += a.length; });
+    var tailVoiced = 0;
+    tail.forEach(function(a, i){ if(tailLv[i] > THR) tailVoiced += a.length / inRate * 1000; });
+    var voiced = voicedMs - tailVoiced;
+    buf = tail; lv = tailLv; bufLen = bufLen - headLen; chunkMs = bufLen / inRate * 1000;
+    voicedMs = tailVoiced; speaking = tailVoiced > 0; silenceRun = 0; voiceRun = 0;
     if(voiced < MIN_VOICED_MS) return; // a cough, click or single word: not worth a caption
+    cuts.push(why); if(cuts.length > 20) cuts.shift();
+    var lim = cuts.filter(function(c){ return c === "limit"; }).length;
+    $("cutStat").textContent = "Line breaks: " + (cuts.length - lim) + " at pauses, " + lim + " at the " + (MAX_MS/1000) + " s limit" +
+      (cuts.length >= 6 && lim / cuts.length > 0.6 ? " — mostly the limit: room noise above the amber line? Raise Sensitivity." : "");
     var pcm16 = downsample(merged, inRate, 16000);
-    sendChunk(pcm16);
+    sendChunk(pcm16, { ms: headLen / inRate * 1000, why: why });
   }
 
   function downsample(f32, inR, outR){
@@ -234,7 +269,7 @@
     return new Blob([dv], {type:"audio/wav"});
   }
 
-  async function sendChunk(pcm16){
+  async function sendChunk(pcm16, meta){
     var mySeq = seq++;
     var fd = new FormData();
     fd.append("engine", engine); fd.append("seq", String(mySeq));
@@ -249,6 +284,10 @@
       if(!j.transcript){ row.remove(); return; } // silence
       row.querySelector(".en").textContent = j.en || j.transcript;
       row.querySelector(".zh").textContent = j.zh || "";
+      var inf = j.info || {}, m = document.createElement("div"); m.className = "meta";
+      m.textContent = (meta.ms/1000).toFixed(1) + " s of audio, cut at " + (meta.why === "limit" ? "the time limit" : "a pause") +
+        " · hear " + ((inf.sttMs||0)/1000).toFixed(1) + " s · translate " + ((inf.mtMs||0)/1000).toFixed(1) + " s" + (inf.mtNote ? " (fallback used)" : "");
+      row.appendChild(m);
       lastCtx.push(j.transcript); if(lastCtx.length>4) lastCtx.shift();
       $("counter").textContent = "· "+(mySeq) ;
     }catch(e){ row.className="e err"; row.textContent="network: "+e.message; }
@@ -281,7 +320,7 @@
         $("msg").className="msg err"; $("msg").textContent="reset failed: "+(j.error||r.status); }
     }catch(e){ $("msg").className="msg err"; $("msg").textContent="reset error: "+e.message; }
     // wipe local UI regardless, so the broadcaster matches the cleared viewers
-    $("log").innerHTML=""; lastCtx=[]; seq=(Date.now()%1e7); $("counter").textContent="";
+    $("log").innerHTML=""; lastCtx=[]; cuts=[]; $("cutStat").textContent=""; seq=(Date.now()%1e7); $("counter").textContent="";
     if(why){ $("recState").setAttribute("title", why); }
   }
 })();
