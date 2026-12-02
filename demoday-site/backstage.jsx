@@ -439,6 +439,10 @@ function Backstage({ open, onClose, stage, setStage, reset }) {
                 : <span>Flips the Captions tab for <b>all guests</b>, instantly. <b>Gemini</b> is the main engine; OpenAI is the backup.</span>}
             </div>
             <div className="bk-live"><span className="k">Now live:</span> <code>{(liveSource || '—').toUpperCase()}</code></div>
+            <div className="bk-live">
+              <span className="k">Mic &amp; sensitivity:</span>
+              <a href={captionsWorker + '/broadcast'} target="_blank" rel="noopener" className="bk-open">Open Broadcaster →</a>
+            </div>
             <button className="bk-btn ghost" style={{ marginTop: 8 }} onClick={clearCaptions}>Clear caption history</button>
           </section>
           )}

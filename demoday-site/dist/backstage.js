@@ -861,7 +861,16 @@ function Backstage(_ref2) {
     className: "bk-live"
   }, /*#__PURE__*/React.createElement("span", {
     className: "k"
-  }, "Now live:"), " ", /*#__PURE__*/React.createElement("code", null, (liveSource || '—').toUpperCase())), /*#__PURE__*/React.createElement("button", {
+  }, "Now live:"), " ", /*#__PURE__*/React.createElement("code", null, (liveSource || '—').toUpperCase())), /*#__PURE__*/React.createElement("div", {
+    className: "bk-live"
+  }, /*#__PURE__*/React.createElement("span", {
+    className: "k"
+  }, "Mic & sensitivity:"), /*#__PURE__*/React.createElement("a", {
+    href: captionsWorker + '/broadcast',
+    target: "_blank",
+    rel: "noopener",
+    className: "bk-open"
+  }, "Open Broadcaster \u2192")), /*#__PURE__*/React.createElement("button", {
     className: "bk-btn ghost",
     style: {
       marginTop: 8
