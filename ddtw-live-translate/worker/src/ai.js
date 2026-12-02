@@ -4,11 +4,18 @@
 import { glossaryForPrompt } from "./glossary.js";
 
 // Dedicated transcription model (Dec 2 2026): ~1s per chunk and takes a vocabulary
-// list. The general flash model is the fallback if it errors.
+// list — but the captions key is Tier 1, where it is capped at 100 requests/DAY
+// (an event needs ~2,000). Off until the key's tier allows it; the general flash
+// model does Gemini STT meanwhile.
+const GEMINI_TRANSCRIBE_ON = false;
+// "Gemini" engine hears with OpenAI gpt-transcribe (faster, ~1s) and translates with
+// Gemini (best at fixing names from the glossary). Any OpenAI error -> Gemini hearing.
+const GEMINI_HEAR_WITH_OPENAI = true;
 const GEMINI_STT_MODEL = "gemini-3.5-transcribe";
 const GEMINI_STT_FALLBACK = "gemini-3.5-flash";
 const GEMINI_MT_MODEL = "gemini-3.5-flash"; // 3.5 gives the better glossary recovery (matches the compare run)
-const OPENAI_STT_MODEL = "gpt-4o-transcribe";
+const OPENAI_STT_MODEL = "gpt-transcribe"; // Jul 2026, replaces gpt-4o-transcribe; takes keywords + languages
+const OPENAI_STT_FALLBACK = "gpt-4o-transcribe"; // deprecated, works until Feb 26 2027
 const OPENAI_MT_MODEL = "gpt-4o-mini";
 
 // pctx = operator-managed context from Backstage ({instructions, glossary, team:{label, script}}),
@@ -150,15 +157,32 @@ function bytesToBase64(bytes) {
 }
 
 // ---- STT ----
-async function sttOpenAI(env, blob) {
-  const fd = new FormData();
-  fd.append("file", blob, "chunk.wav");
-  fd.append("model", OPENAI_STT_MODEL);
-  fd.append("response_format", "json");
-  const r = await fetch("https://api.openai.com/v1/audio/transcriptions", {
-    method: "POST", headers: { Authorization: `Bearer ${env.OPENAI_API_KEY}` }, body: fd,
-  });
+async function sttOpenAI(env, blob, lang, pctx, info = {}, noFallback = false) {
+  const send = (model, hints) => {
+    const fd = new FormData();
+    fd.append("file", blob, "chunk.wav");
+    fd.append("model", model);
+    fd.append("response_format", "json");
+    if (hints) { // same language hint + vocabulary as the Gemini path
+      for (const l of (lang === "ja" ? ["ja", "en"] : ["zh-tw", "en"])) fd.append("languages[]", l);
+      for (const k of sttVocabulary(pctx)) fd.append("keywords[]", k);
+    }
+    return fetch("https://api.openai.com/v1/audio/transcriptions", {
+      method: "POST", headers: { Authorization: `Bearer ${env.OPENAI_API_KEY}` }, body: fd, signal: AbortSignal.timeout(8000),
+    });
+  };
+  try {
+    const r = await send(OPENAI_STT_MODEL, true);
+    if (r.ok) { info.model = OPENAI_STT_MODEL; return ((await r.json()).text || "").trim(); }
+    info.sttNote = `${OPENAI_STT_MODEL} ${r.status}: ${(await r.text()).slice(0, 160)}`;
+  } catch (e) {
+    info.sttNote = `${OPENAI_STT_MODEL}: ${String(e.message || e).slice(0, 160)}`;
+  }
+  if (noFallback) throw new Error(info.sttNote);
+  console.log(info.sttNote + " — falling back");
+  const r = await send(OPENAI_STT_FALLBACK, false);
   if (!r.ok) throw new Error(`OpenAI STT ${r.status}: ${(await r.text()).slice(0, 200)}`);
+  info.model = OPENAI_STT_FALLBACK;
   return ((await r.json()).text || "").trim();
 }
 
@@ -192,13 +216,13 @@ function sttVocabulary(pctx) {
   return out.slice(0, 100);
 }
 
-const STT_PROMPT = "Transcribe this audio verbatim in the language spoken. Output ONLY the transcript text — no labels, no commentary. If there is no clear speech, output nothing.";
+const STT_PROMPT = "Transcribe this audio verbatim in the language spoken. Speakers use Mandarin (as spoken in Taiwan; write it in Traditional Chinese) and English, sometimes in the same sentence. Output ONLY the transcript text — no labels, no commentary. If there is no clear speech, output nothing.";
 
 async function sttGemini(env, bytes, mime, lang, pctx, info = {}) {
   const audio = { inline_data: { mime_type: mime || "audio/wav", data: bytesToBase64(bytes) } };
   // Language hint matters: without it the model dropped a sentence in the Dec 2 test.
   const languageCodes = lang === "ja" ? ["ja-JP", "en-US"] : ["cmn-Hant-TW", "en-US"];
-  try {
+  if (GEMINI_TRANSCRIBE_ON) try {
     const r = await geminiFetch(`https://generativelanguage.googleapis.com/v1beta/models/${GEMINI_STT_MODEL}:generateContent?key=${env.GEMINI_API_KEY}`, {
       method: "POST", headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
@@ -211,10 +235,19 @@ async function sttGemini(env, bytes, mime, lang, pctx, info = {}) {
       info.model = GEMINI_STT_MODEL;
       return (j.candidates?.[0]?.content?.parts || []).map((p) => p.text || "").join("").trim();
     }
-    console.log(`Gemini transcribe ${r.status}: ${(await r.text()).slice(0, 200)} — falling back`);
+    const errText = await r.text();
+    let why = errText.replace(/\s+/g, " ").slice(0, 160);
+    try { // quota errors: name the limit that was hit
+      const d = JSON.parse(errText).error.details || [];
+      const v = d.flatMap((x) => x.violations || []).map((x) => `${x.quotaId} limit ${x.quotaValue}`);
+      const retry = (d.find((x) => x.retryDelay) || {}).retryDelay;
+      if (v.length) why = v.join("; ") + (retry ? ` retry in ${retry}` : "");
+    } catch (e) { /* not JSON */ }
+    info.sttNote = `${GEMINI_STT_MODEL} ${r.status}: ${why}`;
   } catch (e) {
-    console.log("Gemini transcribe failed: " + String(e.message || e).slice(0, 200) + " — falling back");
+    info.sttNote = `${GEMINI_STT_MODEL}: ${String(e.message || e).slice(0, 160)}`;
   }
+  if (info.sttNote) console.log(info.sttNote + " — falling back");
   // Fallback: the general model, no name hints (Nov 27: a hint list in this
   // prompt made it hear "we already" as "Ailytics").
   const r = await geminiFetch(`https://generativelanguage.googleapis.com/v1beta/models/${GEMINI_STT_FALLBACK}:generateContent?key=${env.GEMINI_API_KEY}`, {
@@ -277,9 +310,14 @@ async function translateGemini(env, text, ctx, extraTerms, lang, pctx) {
 // One audio chunk -> {transcript, en, zh} for the given engine.
 export async function captionChunk(env, engine, blob, bytes, mime, ctx, extraTerms, lang, pctx) {
   // info rides back to the Broadcaster for diagnostics: which STT model, timings, why a line was dropped.
-  const info = { model: engine === "gemini" ? "" : OPENAI_STT_MODEL };
+  const info = { model: "" };
   const t0 = Date.now();
-  const transcript = engine === "gemini" ? await sttGemini(env, bytes, mime, lang, pctx, info) : await sttOpenAI(env, blob);
+  let transcript;
+  if (engine !== "gemini") transcript = await sttOpenAI(env, blob, lang, pctx, info);
+  else if (GEMINI_HEAR_WITH_OPENAI && env.OPENAI_API_KEY) {
+    try { transcript = await sttOpenAI(env, blob, lang, pctx, info, true); }
+    catch (e) { info.sttNote = "openai: " + String(e.message || e).slice(0, 120); transcript = await sttGemini(env, bytes, mime, lang, pctx, info); }
+  } else transcript = await sttGemini(env, bytes, mime, lang, pctx, info);
   info.sttMs = Date.now() - t0;
   const drop = (why) => ({ transcript: "", en: "", zh: "", heard: transcript || "", dropped: why, info });
   // Drop phantom, filler-only and one-word lines before spending a translation call on them.
@@ -296,7 +334,7 @@ export async function captionChunk(env, engine, blob, bytes, mime, ctx, extraTer
   if (!String(pair.en || "").trim() && !String(pair.zh || "").trim()) return drop("filler");
   // Belt-and-braces: also drop if the rendered caption is a known phantom.
   if (looksLikeHallucination(pair.en) || looksLikeHallucination(pair.zh)) return drop("phantom");
-  return { transcript, en: pair.en || "", zh: pair.zh || "", info };
+  return { transcript, en: String(pair.en || "").trim(), zh: String(pair.zh || "").trim(), info };
 }
 
 // Text-only bilingual translate (for /api/translate testing + reuse).
