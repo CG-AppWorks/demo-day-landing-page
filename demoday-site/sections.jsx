@@ -229,7 +229,7 @@ function EventPartners({ language }) {
   // Renders nothing until that edition's perks are confirmed.
   const list = window.EVENT_PARTNERS || [];
   if (!list.length) return null;
-  const partners = list.map((p) => ({ ...p, offers: p.offers.map((o) => ({
+  const partners = list.map((p) => ({ ...p, note: Array.isArray(p.note) ? tr(language, p.note[0], p.note[1]) : p.note, offers: p.offers.map((o) => ({
     perk: tr(language, o.perk[0], o.perk[1]), code: o.code, valid: tr(language, o.valid[0], o.valid[1]) })) }));
   return (
     <section className="section tight" id="event-partners">
@@ -247,7 +247,7 @@ function EventPartners({ language }) {
             {p.offers.map((o, j) =>
             <div key={j} className="ep-offer">
               <div className="ep-perk">{o.perk}</div>
-              <div className="ep-meta"><code className="ep-code">{o.code}</code><span className="ep-valid">{o.valid}</span></div>
+              <div className="ep-meta"><code className="ep-code">{o.code}</code>{o.valid && <span className="ep-valid">{o.valid}</span>}</div>
             </div>
             )}
           </div>

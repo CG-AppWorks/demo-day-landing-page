@@ -141,9 +141,16 @@ const TABS = [
 
 // Venue booth layout — [name, team id] per booth; leave unset until the floor plan is final:
 //   window.BOOTH_MAP = { left:[...], right:[...], bottom:[...] };   (+ add a "booth-map" tab)
-// Attendee perks — empty until confirmed. Shape:
-//   { name, logo, note, width, offers:[{ perk:[en, zh], code, valid:[en, zh] }] }
-window.EVENT_PARTNERS = [];
+// Attendee perks (opening deck slide 14, "Event Partners"). Shape:
+//   { name, logo, note:[en, zh] | string, width, offers:[{ perk:[en, zh], code, valid:[en, zh] }] }
+window.EVENT_PARTNERS = [
+  { name: 'here', logo: 'assets/logos/partner-here.png', note: ['AW#9 · Shared personal workspaces', 'AW#9 · 共享個人工作座位'], offers: [
+    { perk: ['New users: any one time slot free, or NT$180 off a multi-slot booking', '新客任選單一時段免費、跨時段預定折扣 180 元'], code: 'APPWORKS', valid: ['', ''] },
+  ] },
+  { name: 'WeMo', logo: 'assets/logos/partner-wemo.png', note: ['AW#12 · Shared e-scooters', 'AW#12 · 共享電動機車'], offers: [
+    { perk: ['One day of free WeMo rides', 'WeMo 一日免費騎'], code: 'APPWORKS33', valid: ['Redeem 2026/12/3–12/31', '兌換期限 2026/12/3–12/31'] },
+  ] },
+];
 
 Object.assign(window, { TEAMS, AGENDA, TABS });
 

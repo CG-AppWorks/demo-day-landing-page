@@ -408,6 +408,7 @@ function EventPartners(_ref6) {
   if (!list.length) return null;
   var partners = list.map(function (p) {
     return _objectSpread(_objectSpread({}, p), {}, {
+      note: Array.isArray(p.note) ? tr(language, p.note[0], p.note[1]) : p.note,
       offers: p.offers.map(function (o) {
         return {
           perk: tr(language, o.perk[0], o.perk[1]),
@@ -450,7 +451,7 @@ function EventPartners(_ref6) {
         className: "ep-meta"
       }, /*#__PURE__*/React.createElement("code", {
         className: "ep-code"
-      }, o.code), /*#__PURE__*/React.createElement("span", {
+      }, o.code), o.valid && /*#__PURE__*/React.createElement("span", {
         className: "ep-valid"
       }, o.valid)));
     }));
