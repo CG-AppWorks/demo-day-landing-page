@@ -94,7 +94,7 @@ const TEAMS = [
     name:"Hanomi", sub:"3D CAD to 2D production drawings in minutes", tags:["Manufacturing AI"], batch:"WA#11", hq:"US", language:"",
     presenter:"Marco Mascolo", title:"Co-founder & CEO", email:"marco@hanomi.ai", website:"https://www.hanomi.ai", speakerOrder:1,
     pitch:"Turns 3D CAD models into production-ready 2D technical drawings with full GD&T in minutes, following each company's own drafting standards. Built by mechanical engineers from NASA, Formula 1 and Apple." },
-  { id:"roven", logo:"assets/logos/roven.png",
+  { id:"roven", logo:"assets/logos/roven.png", portrait:"assets/portraits/roven.jpg",
     name:"ROVEN", sub:"Spatial memory for the physical world · by Sonice", tags:["Enterprise AI"], batch:"WA#11", hq:"TW", language:"",
     presenter:"Sunny Chen", title:"General Manager", email:"sunny.chen@sonice-aioe.com", website:"https://sonice-aioe.com", speakerOrder:2,
     pitch:"Connects a site's existing cameras, sensors and equipment into one physical-AI layer that spots hazards and incidents in real time and acts on them, from alerting staff to adjusting equipment. Built for factories, hotels, logistics hubs and EV charging sites." },
