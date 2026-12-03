@@ -495,7 +495,9 @@ function BoothMap(_ref7) {
       className: "bm-booth ".concat(cls),
       onClick: function onClick() {
         return jump(id);
-      }
+      },
+      "data-track": "booth",
+      "data-team": id
     }, n);
   };
   return /*#__PURE__*/React.createElement("section", {
@@ -576,7 +578,9 @@ function IntroModal(_ref0) {
   }, team.name)), /*#__PURE__*/React.createElement("button", {
     className: "close",
     onClick: onClose,
-    "aria-label": "Close"
+    "aria-label": "Close",
+    "data-track": "contact_close",
+    "data-team": team.id
   }, "\xD7")), /*#__PURE__*/React.createElement("div", {
     className: "body"
   }, /*#__PURE__*/React.createElement("div", null, /*#__PURE__*/React.createElement("label", null, "To"), /*#__PURE__*/React.createElement("div", {

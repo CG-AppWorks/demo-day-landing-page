@@ -70,7 +70,7 @@ function TopNav({ activeTab, onNav, onLanguageChange, language, sessionId }) {
   return (
     <nav className="nav">
       <div className="container nav-inner">
-        <a className="nav-brand" href="#top" onClick={(e) => {e.preventDefault();go('top');}}>
+        <a className="nav-brand" href="#top" onClick={(e) => {e.preventDefault();go('top');}} data-track="nav" data-x="top">
           <Logo height={29} />
         </a>
         <div className="nav-tabs">
@@ -107,7 +107,7 @@ function TopNav({ activeTab, onNav, onLanguageChange, language, sessionId }) {
           </a>
           }
           <button className="nav-burger" aria-label={menuOpen ? 'Close menu' : 'Open menu'} aria-expanded={menuOpen}
-          onClick={() => setMenuOpen((o) => !o)}>
+          onClick={() => setMenuOpen((o) => !o)} data-track="menu" data-x={menuOpen ? 'close' : 'open'}>
             {menuOpen ? <I.x /> : <I.menu />}
           </button>
         </div>
@@ -208,7 +208,7 @@ function Hero({ variant = 'photo', language, kpis }) {
         <p className="lede zh zh-line center">{rich(lede.zh)}</p>
         }
         {CFG.heroGuest &&
-        <a className="hero-guest" href={CFG.heroGuest.url || '#'} target="_blank" rel="noopener">
+        <a className="hero-guest" href={CFG.heroGuest.url || '#'} target="_blank" rel="noopener" data-track="hero_guest">
           <span className="hero-guest-tag">Special Guest Keynote</span>
           <span className="hero-guest-name">{CFG.heroGuest.name}</span>
           <span className="hero-guest-role">{CFG.heroGuest.role}</span>
@@ -337,6 +337,7 @@ function CaptionsStrip({ language, onLanguageChange, sessionId }) {
           <button key={l.code}
           className={l.code === language ? 'on' : ''}
           onClick={() => onLanguageChange(l.code)}
+          data-track="caption_lang" data-x={l.code}
           aria-checked={l.code === language}
           title={l.name}>{l.label}</button>
           )}
@@ -364,7 +365,7 @@ function CaptionsStrip({ language, onLanguageChange, sessionId }) {
             loading="lazy" />
           <div className="wordly-fallback">
             <div className="head">Captions appear here once the session goes live</div>
-            <a href={joinUrl} target="_blank" rel="noopener" className="btn primary sm">
+            <a href={joinUrl} target="_blank" rel="noopener" className="btn primary sm" data-track="captions" data-x="wordly-page">
               Open Wordly attendee page <I.arrow />
             </a>
           </div>
@@ -378,7 +379,7 @@ function CaptionsStrip({ language, onLanguageChange, sessionId }) {
             <div className="qr-row"><span className="k">URL</span><span className="v">attend.wordly.ai</span></div>
             <div className="qr-row"><span className="k">Session</span><span className="v mono">{sessionId}</span></div>
           </div>
-          <a href={joinUrl} target="_blank" rel="noopener" className="open-link">
+          <a href={joinUrl} target="_blank" rel="noopener" className="open-link" data-track="captions" data-x="wordly-browser">
             Open in browser <I.arrow />
           </a>
         </div>
@@ -450,7 +451,7 @@ function ReferModal({ language, onClose }) {
       <div className="modal refer-modal" onClick={(e) => e.stopPropagation()}>
         <div className="head">
           <h3>{tr(language, 'Refer a founder to ', '推薦創業者加入 ')}<span className="accent">{cfg.nextBatch}</span></h3>
-          <button className="close" onClick={onClose} aria-label="Close">×</button>
+          <button className="close" onClick={onClose} aria-label="Close" data-track="refer_close">×</button>
         </div>
         <div className="body">
           <p className="refer-lede">{tr(language,
@@ -514,9 +515,9 @@ function Footer({ language }) {
           <div className="tag">By Founders, For Founders.</div>
           <div className="meta">
             Helping tech startups disrupt the world since 2009.<br />
-            Contact us: <a href="mailto:a@appworks.tw">a@appworks.tw</a>
+            Contact us: <a href="mailto:a@appworks.tw" data-track="footer_email">a@appworks.tw</a>
           </div>
-          <a href="#backstage" className="foot-backstage" aria-label="Backstage" title="Backstage">🔒</a>
+          <a href="#backstage" className="foot-backstage" aria-label="Backstage" title="Backstage" data-track="backstage">🔒</a>
         </div>
       </div>
     </footer>);

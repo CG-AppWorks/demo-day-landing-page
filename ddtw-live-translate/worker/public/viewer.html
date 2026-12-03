@@ -111,6 +111,7 @@
   var SRC_NAMES = { openai:"OpenAI", gemini:"Gemini", wordly:"Wordly" };
   var nodes = {};            // seq -> {wrap, zh, en, final}
   var lastSeq = -1;          // highest seq applied (for polling ?since=)
+  var epoch = null;          // caption session id from the server; changes on every reset
   var mode = null;           // current active source
   var stickToBottom = true;
 
@@ -134,6 +135,15 @@
     nodes = {}; lastSeq = -1;
     feed.querySelectorAll(".seg").forEach(function(n){ n.remove(); });
     empty.style.display = "";
+  }
+
+  // A different epoch means the history was cleared while this page wasn't
+  // listening (locked phone, background tab, polling): wipe the stale lines.
+  function sameEpoch(e){
+    if(e == null) return true;
+    if(epoch === null){ epoch = e; return true; }
+    if(e !== epoch){ epoch = e; clearFeed(); return false; }
+    return true;
   }
 
   function applySegment(s){
@@ -173,7 +183,10 @@
     stickToBottom = nearBottom;
     jump.classList.toggle("show", !nearBottom);
   });
-  jump.addEventListener("click", function(){ stickToBottom = true; scrollToLive(); });
+  // Button presses are counted by the Demo Day page around this iframe (analytics.js);
+  // standalone viewers report nothing.
+  function report(e, x){ try{ if(window.parent !== window) window.parent.postMessage({ dd: "track", e: e, x: x }, "*"); }catch(err){} }
+  jump.addEventListener("click", function(){ stickToBottom = true; scrollToLive(); report("caption_jump", "live"); });
 
   function setLang(m){
     document.body.classList.remove("lang-zh","lang-en","lang-both");
@@ -185,7 +198,7 @@
     });
     try{ localStorage.setItem("ddcap.lang", m); }catch(e){}
   }
-  langseg.querySelectorAll("button").forEach(function(b){ b.onclick = function(){ setLang(b.dataset.m); }; });
+  langseg.querySelectorAll("button").forEach(function(b){ b.onclick = function(){ setLang(b.dataset.m); report("caption_lang", "viewer-" + b.dataset.m); }; });
   var savedLang; try{ savedLang = localStorage.getItem("ddcap.lang"); }catch(e){}
   setLang(["zh","en","both"].indexOf(savedLang) >= 0 ? savedLang : "both");
 
@@ -195,10 +208,10 @@
   function setStatus(cls){ dot.className = "dot " + cls; }
 
   function handleEvent(type, data){
-    if(type === "hello"){ setMode(data.active); }
+    if(type === "hello"){ sameEpoch(data.epoch); setMode(data.active); }
     else if(type === "switch"){ clearFeed(); setMode(data.active); }
-    else if(type === "clear"){ clearFeed(); }
-    else if(type === "backlog"){ (data.segments||[]).forEach(applySegment); if(mode==="wordly"){} }
+    else if(type === "clear"){ clearFeed(); if(data.epoch != null) epoch = data.epoch; }
+    else if(type === "backlog"){ sameEpoch(data.epoch); (data.segments||[]).forEach(applySegment); }
     else if(type === "segment"){ applySegment(data); }
   }
 
@@ -230,6 +243,9 @@
         .then(function(r){ return r.json(); })
         .then(function(d){
           setMode(d.active);
+          // Cleared since the last poll: drop this batch (asked with the old
+          // ?since=) and fetch everything again on the next tick.
+          if(!sameEpoch(d.epoch)) return;
           (d.segments||[]).forEach(applySegment);
         }).catch(function(){ setStatus("down"); });
     };

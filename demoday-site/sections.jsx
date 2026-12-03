@@ -275,7 +275,7 @@ function BoothMap({ language }) {
     window.scrollTo({ top: y, behavior: 'smooth' });
     if (card) { card.classList.add('card-flash'); setTimeout(() => card.classList.remove('card-flash'), 1500); }
   };
-  const booth = ([n, id], cls) => <button key={id} type="button" className={`bm-booth ${cls}`} onClick={() => jump(id)}>{n}</button>;
+  const booth = ([n, id], cls) => <button key={id} type="button" className={`bm-booth ${cls}`} onClick={() => jump(id)} data-track="booth" data-team={id}>{n}</button>;
   return (
     <section className="section tight" id="booth-map">
       <div className="container">
@@ -338,7 +338,7 @@ Best,
       <div className="modal" onClick={(e) => e.stopPropagation()}>
         <div className="head">
           <h3>Connect with <span className="accent">{team.name}</span></h3>
-          <button className="close" onClick={onClose} aria-label="Close">×</button>
+          <button className="close" onClick={onClose} aria-label="Close" data-track="contact_close" data-team={team.id}>×</button>
         </div>
         <div className="body">
           <div>

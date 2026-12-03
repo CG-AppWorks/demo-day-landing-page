@@ -29,6 +29,10 @@ export class CaptionHub {
     this.segments = { openai: [], gemini: [] }; // each sorted ascending by seq
     this.active = "gemini"; // default engine (GCP Gemini)
     this.subs = { openai: new Set(), gemini: new Set(), active: new Set() };
+    // Caption session id: changes on every reset. Viewers that missed the live
+    // "clear" (locked phone, background tab, polling fallback) see a new epoch on
+    // reconnect / next poll and wipe their feed then.
+    this.epoch = 0;
 
     this.heartbeat = null;
     this.lastFlush = 0;
@@ -47,6 +51,8 @@ export class CaptionHub {
 
     this.state.blockConcurrencyWhile(async () => {
       const storedActive = await this.state.storage.get("active");
+      const storedEpoch = await this.state.storage.get("epoch");
+      if (Number.isFinite(storedEpoch)) this.epoch = storedEpoch;
       if (SWITCH_TARGETS.includes(storedActive)) this.active = storedActive; // a stored "wordly" falls back to gemini
       for (const ch of CHANNELS) {
         const arr = await this.state.storage.get(`segments:${ch}`);
@@ -92,9 +98,11 @@ export class CaptionHub {
       await this.env.CAPTIONS_KV.delete("segments:openai");
       await this.env.CAPTIONS_KV.delete("segments:gemini");
     } catch { /* KV best-effort */ }
-    const frame = this.frame("clear", { ts: Date.now() });
+    this.epoch = Date.now();
+    await this.state.storage.put("epoch", this.epoch);
+    const frame = this.frame("clear", { ts: Date.now(), epoch: this.epoch });
     for (const ch of STREAM_CHANNELS) this.sendRaw(ch, frame);
-    return json({ ok: true, cleared: true });
+    return json({ ok: true, cleared: true, epoch: this.epoch });
   }
 
   // -- POST /api/segment ----------------------------------------------------
@@ -143,7 +151,7 @@ export class CaptionHub {
     // Tell "active" subscribers to reset, then replay the new source's backlog.
     this.sendRaw("active", this.frame("switch", { active, ts: Date.now() }));
     const segs = this.segments[active].slice(-BACKLOG_ON_CONNECT);
-    this.sendRaw("active", this.frame("backlog", { channel: active, segments: segs }));
+    this.sendRaw("active", this.frame("backlog", { channel: active, epoch: this.epoch, segments: segs }));
 
     return json({ ok: true, active });
   }
@@ -159,7 +167,7 @@ export class CaptionHub {
     let segs = this.segments[resolved];
     if (Number.isFinite(since)) segs = segs.filter((s) => s.seq > since);
 
-    return json({ channel: resolved, active: this.active, segments: segs });
+    return json({ channel: resolved, active: this.active, epoch: this.epoch, segments: segs });
   }
 
   // -- caption context (admin; gated in index.js) ---------------------------
@@ -266,9 +274,9 @@ export class CaptionHub {
         ctrl = controller;
         hub.subs[channel].add(controller);
         const resolved = channel === "active" ? hub.active : channel;
-        controller.enqueue(hub.frame("hello", { channel, active: hub.active, ts: Date.now() }));
+        controller.enqueue(hub.frame("hello", { channel, active: hub.active, epoch: hub.epoch, ts: Date.now() }));
         const segs = CHANNELS.includes(resolved) ? hub.segments[resolved].slice(-BACKLOG_ON_CONNECT) : [];
-        controller.enqueue(hub.frame("backlog", { channel: resolved, segments: segs }));
+        controller.enqueue(hub.frame("backlog", { channel: resolved, epoch: hub.epoch, segments: segs }));
         hub.ensureHeartbeat();
       },
       cancel() {

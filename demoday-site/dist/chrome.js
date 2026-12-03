@@ -498,7 +498,9 @@ function TopNav(_ref2) {
     onClick: function onClick(e) {
       e.preventDefault();
       go('top');
-    }
+    },
+    "data-track": "nav",
+    "data-x": "top"
   }, /*#__PURE__*/React.createElement(Logo, {
     height: 29
   })), /*#__PURE__*/React.createElement("div", {
@@ -564,7 +566,9 @@ function TopNav(_ref2) {
       return setMenuOpen(function (o) {
         return !o;
       });
-    }
+    },
+    "data-track": "menu",
+    "data-x": menuOpen ? 'close' : 'open'
   }, menuOpen ? /*#__PURE__*/React.createElement(I.x, null) : /*#__PURE__*/React.createElement(I.menu, null)))), /*#__PURE__*/React.createElement("div", {
     className: "nav-sheet ".concat(menuOpen ? 'open' : ''),
     onClick: function onClick() {
@@ -708,7 +712,8 @@ function Hero(_ref3) {
     className: "hero-guest",
     href: CFG.heroGuest.url || '#',
     target: "_blank",
-    rel: "noopener"
+    rel: "noopener",
+    "data-track": "hero_guest"
   }, /*#__PURE__*/React.createElement("span", {
     className: "hero-guest-tag"
   }, "Special Guest Keynote"), /*#__PURE__*/React.createElement("span", {
@@ -920,6 +925,8 @@ function CaptionsStrip(_ref5) {
       onClick: function onClick() {
         return onLanguageChange(l.code);
       },
+      "data-track": "caption_lang",
+      "data-x": l.code,
       "aria-checked": l.code === language,
       title: l.name
     }, l.label);
@@ -954,7 +961,9 @@ function CaptionsStrip(_ref5) {
     href: joinUrl,
     target: "_blank",
     rel: "noopener",
-    className: "btn primary sm"
+    className: "btn primary sm",
+    "data-track": "captions",
+    "data-x": "wordly-page"
   }, "Open Wordly attendee page ", /*#__PURE__*/React.createElement(I.arrow, null)))), /*#__PURE__*/React.createElement("div", {
     className: "wordly-qr"
   }, /*#__PURE__*/React.createElement("div", {
@@ -984,7 +993,9 @@ function CaptionsStrip(_ref5) {
     href: joinUrl,
     target: "_blank",
     rel: "noopener",
-    className: "open-link"
+    className: "open-link",
+    "data-track": "captions",
+    "data-x": "wordly-browser"
   }, "Open in browser ", /*#__PURE__*/React.createElement(I.arrow, null)))));
 }
 window.CaptionsStrip = CaptionsStrip;
@@ -1106,7 +1117,8 @@ function ReferModal(_ref7) {
   }, cfg.nextBatch)), /*#__PURE__*/React.createElement("button", {
     className: "close",
     onClick: onClose,
-    "aria-label": "Close"
+    "aria-label": "Close",
+    "data-track": "refer_close"
   }, "\xD7")), /*#__PURE__*/React.createElement("div", {
     className: "body"
   }, /*#__PURE__*/React.createElement("p", {
@@ -1208,12 +1220,14 @@ function Footer(_ref9) {
   }, "By Founders, For Founders."), /*#__PURE__*/React.createElement("div", {
     className: "meta"
   }, "Helping tech startups disrupt the world since 2009.", /*#__PURE__*/React.createElement("br", null), "Contact us: ", /*#__PURE__*/React.createElement("a", {
-    href: "mailto:a@appworks.tw"
+    href: "mailto:a@appworks.tw",
+    "data-track": "footer_email"
   }, "a@appworks.tw")), /*#__PURE__*/React.createElement("a", {
     href: "#backstage",
     className: "foot-backstage",
     "aria-label": "Backstage",
-    title: "Backstage"
+    title: "Backstage",
+    "data-track": "backstage"
   }, "\uD83D\uDD12"))));
 }
 window.Footer = Footer;

@@ -30,7 +30,7 @@ function TeamCard({ team, density, favorited, onFav, onIntro, onOpenLive, accent
 
   if (density === 'compact') {
     return (
-      <article id={`team-${team.id}`} className={`team-card ${liveCls} ${tagCls}`} onClick={() => onOpenLive(team)}>
+      <article id={`team-${team.id}`} className={`team-card ${liveCls} ${tagCls}`} onClick={() => onOpenLive(team)} data-track="team_card" data-team={team.id}>
         <div className="logo order">{orderStr}</div>
         <div>
           {logo
@@ -66,7 +66,7 @@ function TeamCard({ team, density, favorited, onFav, onIntro, onOpenLive, accent
 
   if (density === 'editorial') {
     return (
-      <article id={`team-${team.id}`} className={`team-card ${liveCls} ${tagCls}`} onClick={() => onOpenLive(team)}>
+      <article id={`team-${team.id}`} className={`team-card ${liveCls} ${tagCls}`} onClick={() => onOpenLive(team)} data-track="team_card" data-team={team.id}>
         <div className="cover">
           <span className="order-tag">{orderStr}</span>
         </div>
@@ -112,7 +112,7 @@ function TeamCard({ team, density, favorited, onFav, onIntro, onOpenLive, accent
 
   // default / comfy
   return (
-    <article id={`team-${team.id}`} className={`team-card ${liveCls} ${tagCls}`} onClick={() => onOpenLive(team)}>
+    <article id={`team-${team.id}`} className={`team-card ${liveCls} ${tagCls}`} onClick={() => onOpenLive(team)} data-track="team_card" data-team={team.id}>
       {logo
         ? <LogoRow team={team}/>
         : (
@@ -176,9 +176,7 @@ function FilterBar({ filter, setFilter, teams, language }) {
         </button>
       )}
       <span className="chip-divider"/>
-      <button
-        className={`chip ${filter.favoritesOnly ? 'on' : ''}`}
-        onClick={() => setFilter(f => ({...f, favoritesOnly: !f.favoritesOnly}))}>
+      <button className={`chip ${filter.favoritesOnly ? 'on' : ''}`} onClick={() => setFilter(f => ({...f, favoritesOnly: !f.favoritesOnly}))} data-track="filter" data-x={filter.favoritesOnly ? 'favorites-off' : 'favorites'}>
         <I.heart/> {tr(language, 'Favorites', '收藏')}
       </button>
     </div>
@@ -230,7 +228,7 @@ function TeamsSection({ favorites, onFav, onIntro, onOpenLive, density, accentIn
             )}
             {filtered.length === 0 &&
               <div style={{gridColumn:'1/-1', padding:'48px 24px', textAlign:'center', color:'var(--fg2)'}}>
-                No teams match these filters. <button className="btn ghost sm" onClick={() => setFilter({tag:'All', batches:[], languages:[], markets:[], favoritesOnly:false})}>Clear filters</button>
+                No teams match these filters. <button className="btn ghost sm" onClick={() => setFilter({tag:'All', batches:[], languages:[], markets:[], favoritesOnly:false})} data-track="filter" data-x="reset">Clear filters</button>
               </div>
             }
           </div>

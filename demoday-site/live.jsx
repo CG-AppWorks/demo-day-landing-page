@@ -198,10 +198,10 @@ function LiveCaptionsWidget({ sessionId = 'DXRS-1194', captionLanguage = 'zh-TW'
         <div className="ddcap-head">
           <span className="ddcap-badge"><span className="ddcap-dot" />{CAPTION_SOURCE_LABEL[source] || 'Gemini'}</span>
           <span className="ddcap-title">即時翻譯 · Live captions</span>
-          <button className="ddcap-min" onClick={() => setCompact((c) => !c)}
+          <button className="ddcap-min" onClick={() => setCompact((c) => !c)} data-track="captions" data-x={compact ? 'expand' : 'dock'}
             aria-label={compact ? 'Expand captions' : 'Shrink to a bar'}
             title={compact ? '放大 Expand' : '縮小成字幕條 Dock'}>{compact ? '▴' : '▾'}</button>
-          <button className="ddcap-x" onClick={() => setOpen(false)} aria-label="Close captions">×</button>
+          <button className="ddcap-x" onClick={() => setOpen(false)} aria-label="Close captions" data-track="captions" data-x="close-x">×</button>
         </div>
         <div className="ddcap-body">
           <iframe key={source} className="ddcap-frame"

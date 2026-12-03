@@ -95,6 +95,7 @@
   var ctx, source, proc, stream;
   var buf = [], bufLen = 0, inRate = 48000;
   var speaking = false, silenceRun = 0, voiceRun = 0, lastCtx = [];
+  var epoch = null; // caption session id; a change we didn't make = cleared from Backstage
   // Chunking (Dec 2): no scraps under MIN_MS; end on a SIL_MS pause, or on a short
   // SIL_SHORT_MS breath once the chunk is past LONG_MS; hard cap at MAX_MS.
   // Chunks with under MIN_VOICED_MS of actual voice (coughs, clicks, one word) are dropped.
@@ -115,6 +116,17 @@
   };
   // Which team's script the server is using as caption context right now.
   async function pollOnStage(){
+    try{
+      // History cleared elsewhere (Backstage → Clear caption history): wipe this log too.
+      var lt = await (await fetch(BASE + "/api/latest?channel=active&since=1e15", { cache:"no-store" })).json();
+      if(lt.epoch != null){
+        if(epoch !== null && lt.epoch !== epoch){
+          $("log").innerHTML=""; lastCtx=[]; cuts=[]; $("cutStat").textContent=""; $("counter").textContent="";
+          $("msg").className="msg"; $("msg").textContent="Caption history was cleared (Backstage). Captioning carries on.";
+        }
+        epoch = lt.epoch;
+      }
+    }catch(e){}
     try{
       var r = await fetch(BASE + "/api/context/prompt", { headers:{ Authorization:"Bearer "+token }, cache:"no-store" });
       var j = await r.json();
@@ -319,8 +331,9 @@
   async function resetSession(why){
     try{
       var r = await fetch(BASE + "/api/reset", { method:"POST", headers:{ Authorization:"Bearer "+token } });
-      if(!r.ok){ var j = await r.json().catch(function(){return {};});
-        $("msg").className="msg err"; $("msg").textContent="reset failed: "+(j.error||r.status); }
+      var j = await r.json().catch(function(){return {};});
+      if(!r.ok){ $("msg").className="msg err"; $("msg").textContent="reset failed: "+(j.error||r.status); }
+      else if(j.epoch != null) epoch = j.epoch;
     }catch(e){ $("msg").className="msg err"; $("msg").textContent="reset error: "+e.message; }
     // wipe local UI regardless, so the broadcaster matches the cleared viewers
     $("log").innerHTML=""; lastCtx=[]; cuts=[]; $("cutStat").textContent=""; seq=(Date.now()%1e7); $("counter").textContent="";

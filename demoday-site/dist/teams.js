@@ -86,7 +86,9 @@ function TeamCard(_ref2) {
       className: "team-card ".concat(liveCls, " ").concat(tagCls),
       onClick: function onClick() {
         return onOpenLive(team);
-      }
+      },
+      "data-track": "team_card",
+      "data-team": team.id
     }, /*#__PURE__*/React.createElement("div", {
       className: "logo order"
     }, orderStr), /*#__PURE__*/React.createElement("div", null, logo ? /*#__PURE__*/React.createElement(LogoRow, {
@@ -173,7 +175,9 @@ function TeamCard(_ref2) {
       className: "team-card ".concat(liveCls, " ").concat(tagCls),
       onClick: function onClick() {
         return onOpenLive(team);
-      }
+      },
+      "data-track": "team_card",
+      "data-team": team.id
     }, /*#__PURE__*/React.createElement("div", {
       className: "cover"
     }, /*#__PURE__*/React.createElement("span", {
@@ -265,7 +269,9 @@ function TeamCard(_ref2) {
     className: "team-card ".concat(liveCls, " ").concat(tagCls),
     onClick: function onClick() {
       return onOpenLive(team);
-    }
+    },
+    "data-track": "team_card",
+    "data-team": team.id
   }, logo ? /*#__PURE__*/React.createElement(LogoRow, {
     team: team
   }) : /*#__PURE__*/React.createElement("div", {
@@ -414,7 +420,9 @@ function FilterBar(_ref3) {
           favoritesOnly: !f.favoritesOnly
         });
       });
-    }
+    },
+    "data-track": "filter",
+    "data-x": filter.favoritesOnly ? 'favorites-off' : 'favorites'
   }, /*#__PURE__*/React.createElement(I.heart, null), " ", tr(language, 'Favorites', '收藏')));
 }
 function TeamsSection(_ref4) {
@@ -503,7 +511,9 @@ function TeamsSection(_ref4) {
         markets: [],
         favoritesOnly: false
       });
-    }
+    },
+    "data-track": "filter",
+    "data-x": "reset"
   }, "Clear filters"))))));
 }
 window.TeamsSection = TeamsSection;

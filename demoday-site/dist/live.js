@@ -423,6 +423,8 @@ function LiveCaptionsWidget(_ref4) {
         return !c;
       });
     },
+    "data-track": "captions",
+    "data-x": compact ? 'expand' : 'dock',
     "aria-label": compact ? 'Expand captions' : 'Shrink to a bar',
     title: compact ? '放大 Expand' : '縮小成字幕條 Dock'
   }, compact ? '▴' : '▾'), /*#__PURE__*/React.createElement("button", {
@@ -430,7 +432,9 @@ function LiveCaptionsWidget(_ref4) {
     onClick: function onClick() {
       return setOpen(false);
     },
-    "aria-label": "Close captions"
+    "aria-label": "Close captions",
+    "data-track": "captions",
+    "data-x": "close-x"
   }, "\xD7")), /*#__PURE__*/React.createElement("div", {
     className: "ddcap-body"
   }, /*#__PURE__*/React.createElement("iframe", {

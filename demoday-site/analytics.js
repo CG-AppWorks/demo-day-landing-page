@@ -4,7 +4,8 @@
 //
 // No cookies and no personal data: one random visitor id in localStorage.
 // Clicks are picked up from any element carrying data-track="<event>"
-// (+ data-team="<team id>", data-x="<detail>"); code can also call window.ddTrack().
+// (+ data-team="<team id>", data-x="<detail>"); every other button or link counts as
+// "click"; code can also call window.ddTrack().
 // Staff devices opt out by opening the page once with ?notrack=1 (undo: ?notrack=0).
 // On localhost the beacons go to a local `wrangler dev` (:8787), never production.
 (function () {
@@ -46,10 +47,44 @@
   }
   window.ddTrack = track;
 
+  // Every button and link is counted (Dec 3 2026). Elements with data-track keep their
+  // own event name; anything else is counted as "click" with a short key for what was
+  // pressed (data-x, aria-label, title, id, link target, English label, class).
+  // Backstage and anything inside [data-notrack] are never counted.
+  var PRESSABLE = 'a,button,[role="button"],summary,label,select';
+  var SKIP = '.bk-backdrop,.twk-panel,[data-notrack]';
+  function keyOf(b) {
+    var k = b.getAttribute('data-x') || b.getAttribute('aria-label') || b.getAttribute('title') || b.id || '';
+    if (!k && b.tagName === 'A') k = (b.getAttribute('href') || '').replace(/^https?:\/\/(www\.)?/, '').replace(/^mailto:.*/, 'mailto');
+    if (!k) { var txt = (b.textContent || '').replace(/\s+/g, ' ').trim(); if (/[a-z]{2}/i.test(txt)) k = txt.slice(0, 30); }
+    if (!k) k = (typeof b.className === 'string' && b.className.split(/\s+/)[0]) || b.tagName.toLowerCase();
+    return k;
+  }
   document.addEventListener('click', function (ev) {
-    var el = ev.target && ev.target.closest && ev.target.closest('[data-track]');
-    if (el) track(el.getAttribute('data-track'), el.getAttribute('data-team'), el.getAttribute('data-x'));
+    var t = ev.target;
+    if (!t || !t.closest || t.closest(SKIP)) return;
+    var tagged = t.closest('[data-track]');
+    var btn = t.closest(PRESSABLE);
+    // A plain button nested inside a tagged card is its own click, not the card's.
+    if (tagged && !(btn && btn !== tagged && tagged.contains(btn))) {
+      track(tagged.getAttribute('data-track'), tagged.getAttribute('data-team'), tagged.getAttribute('data-x'));
+      return;
+    }
+    if (!btn) return;
+    var teamEl = btn.closest('[data-team]');
+    track('click', teamEl ? teamEl.getAttribute('data-team') : '', keyOf(btn));
   }, true);
+
+  // The captions viewer (an iframe on the Worker) reports its own buttons here,
+  // so they count under this page's visitor id and edition.
+  var workerOrigin = '';
+  try { workerOrigin = new URL(CFG.captionsWorker || CFG.analytics || '').origin; } catch (e) {}
+  window.addEventListener('message', function (ev) {
+    if (!workerOrigin || ev.origin !== workerOrigin) return;
+    var d = ev.data;
+    if (!d || d.dd !== 'track' || !/^caption_[a-z_]{2,20}$/.test(d.e || '')) return;
+    track(d.e, '', d.x);
+  });
 
   track('page_view', '', window.matchMedia && window.matchMedia('(max-width: 768px)').matches ? 'mobile' : 'desktop');
 })();
