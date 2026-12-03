@@ -2098,11 +2098,14 @@ footer.foot .nav-brand svg, footer.foot svg[aria-label="AppWorks"] { color: #fff
 .ep-code { font-family: var(--font-mono, monospace); font-size: 13px; font-weight: 600; letter-spacing: .04em; background: var(--aw-orange-wash, #fff1e6); color: var(--accent, #ff6b0f); border: 1px solid var(--accent, #ff6b0f); border-radius: 6px; padding: 3px 9px; }
 .ep-valid { font-size: 12px; color: var(--fg2); }
 .ep-code-label { font-size: 12px; color: var(--fg2); margin-right: -4px; }
-/* Sponsors → Event partners → Photo album read as one closing run: 48px between
-   them instead of 128px (two 64px paddings). IDs beat the mobile .section.tight rule. */
-#sponsors.section { padding-bottom: 24px; }
-#event-partners.section { padding-top: 24px; padding-bottom: 24px; }
-#album.section { padding-top: 24px; }
+/* Sponsors → Event partners → Photo album read as one closing run: 16px between
+   them, the same gap as the startup cards (was 128px, two 64px paddings). Their
+   headings sit 12px above their own content so they bind to it, not the block
+   above. IDs beat the mobile .section.tight rule. */
+#sponsors.section { padding-bottom: 8px; }
+#event-partners.section { padding-top: 8px; padding-bottom: 8px; }
+#album.section { padding-top: 8px; }
+#sponsors .section-head, #event-partners .section-head { margin-bottom: 12px; }
 #album .section-head { margin-bottom: 0; }
 
 /* ─── In-page caption launcher (above Sponsors) ─── */
