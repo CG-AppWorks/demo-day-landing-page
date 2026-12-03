@@ -190,15 +190,13 @@ function App() {
     density: tweaks.cardDensity,
     accentIntensity: tweaks.accentIntensity,
     language: lang
-  }), CFG.album !== false && /*#__PURE__*/React.createElement(Album, {
-    language: lang
   }), /*#__PURE__*/React.createElement(BoothMap, {
-    language: lang
-  }), /*#__PURE__*/React.createElement(CaptionsLauncher, {
     language: lang
   }), /*#__PURE__*/React.createElement(Sponsors, {
     language: lang
   }), /*#__PURE__*/React.createElement(EventPartners, {
+    language: lang
+  }), CFG.album !== false && /*#__PURE__*/React.createElement(Album, {
     language: lang
   }), /*#__PURE__*/React.createElement(Footer, {
     language: lang
