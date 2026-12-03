@@ -449,7 +449,9 @@ function EventPartners(_ref6) {
         className: "ep-perk"
       }, o.perk), /*#__PURE__*/React.createElement("div", {
         className: "ep-meta"
-      }, /*#__PURE__*/React.createElement("code", {
+      }, /*#__PURE__*/React.createElement("span", {
+        className: "ep-code-label"
+      }, tr(language, 'Promo code', '優惠碼')), /*#__PURE__*/React.createElement("code", {
         className: "ep-code"
       }, o.code), o.valid && /*#__PURE__*/React.createElement("span", {
         className: "ep-valid"

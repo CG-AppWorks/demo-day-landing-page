@@ -242,8 +242,8 @@ window.EVENT_CONFIG = {
   donationIntroZh: '緯創算力捐贈計畫每年捐出 100 萬小時 GPU 算力，支持 AI 新創與研究團隊；本次有 2 組受贈團隊登台分享成果。',
   bilingual: true,   // EN + 中文
   wordly: false,     // Wordly removed Nov 27: captions run on Gemini via captionsWorker
-  album: false,      // Accupai photo album — set albumUrl + true once the DD#33 album exists
-  albumUrl: '',
+  album: true,       // Accupai photo album (DD#33 album live Dec 3)
+  albumUrl: 'https://www.accupai.com/zh-tw/album/l660a09bw3rs',
   wistron: true,     // WA cohort + partners section
   // Key visual: image path = printed lockup · false = text wordmark · '' = empty slot
   keyVisual: 'assets/dd33-keyvisual-tw.webp',

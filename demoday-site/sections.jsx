@@ -247,7 +247,7 @@ function EventPartners({ language }) {
             {p.offers.map((o, j) =>
             <div key={j} className="ep-offer">
               <div className="ep-perk">{o.perk}</div>
-              <div className="ep-meta"><code className="ep-code">{o.code}</code>{o.valid && <span className="ep-valid">{o.valid}</span>}</div>
+              <div className="ep-meta"><span className="ep-code-label">{tr(language, 'Promo code', '優惠碼')}</span><code className="ep-code">{o.code}</code>{o.valid && <span className="ep-valid">{o.valid}</span>}</div>
             </div>
             )}
           </div>
